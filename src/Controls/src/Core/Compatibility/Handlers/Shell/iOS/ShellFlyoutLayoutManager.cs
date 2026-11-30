@@ -232,6 +232,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			var offset = ScrollView.ContentInset.Top;
+			// Changing the inset can synchronously rebase ContentOffset; compensate from the original position only.
+			var yContentOffset = ScrollView.ContentOffset.Y;
 
 			if (HeaderView is not null)
 			{
@@ -250,7 +252,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			offset -= ScrollView.ContentInset.Top;
 
-			var yContentOffset = ScrollView.ContentOffset.Y;
 			ScrollView.ContentOffset =
 				new CGPoint(ScrollView.ContentOffset.X, yContentOffset + offset);
 

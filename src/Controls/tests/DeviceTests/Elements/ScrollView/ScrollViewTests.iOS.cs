@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 
@@ -14,6 +16,85 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ScrollViewTests
 	{
+		[Theory]
+		[InlineData(20, 0, true)]
+		[InlineData(0, 30, true)]
+		[InlineData(20, 30, true)]
+		[InlineData(20, 0, false)]
+		[InlineData(0, 30, false)]
+		[InlineData(20, 30, false)]
+		public async Task NativeInsetChangesWhileScrolledRespectCompatibilitySwitch(int top, int left, bool useLegacyInsetBehavior)
+		{
+			SetupBuilder();
+
+			var scrollView = new ScrollView
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				Orientation = ScrollOrientation.Both,
+				WidthRequest = 200,
+				HeightRequest = 200,
+				Content = new Label
+				{
+					Text = "Scrollable content",
+					WidthRequest = 10000,
+					HeightRequest = 10000
+				}
+			};
+
+			await AttachAndRun<ScrollViewHandler>(scrollView, async handler =>
+			{
+				var platformView = handler.PlatformView;
+				Assert.Equal(UIScrollViewContentInsetAdjustmentBehavior.Never, platformView.ContentInsetAdjustmentBehavior);
+				Assert.Equal(UIEdgeInsets.Zero, platformView.AdjustedContentInset);
+				Assert.True(platformView.ContentSize.Width > platformView.Bounds.Width + 100);
+				Assert.True(platformView.ContentSize.Height > platformView.Bounds.Height + 150);
+
+				var nativeScrolledCount = 0;
+				var scrolledCount = 0;
+				void OnNativeScrolled(object sender, EventArgs e) => nativeScrolledCount++;
+				void OnScrolled(object sender, ScrolledEventArgs e) => scrolledCount++;
+
+				platformView.Scrolled += OnNativeScrolled;
+				scrollView.Scrolled += OnScrolled;
+				var wasConfigured = AppContext.TryGetSwitch(MauiScrollView.UseLegacyScrollViewInsetBehaviorSwitch, out var previousValue);
+				try
+				{
+					AppContext.SetSwitch(MauiScrollView.UseLegacyScrollViewInsetBehaviorSwitch, useLegacyInsetBehavior);
+					platformView.SetContentOffset(new CGPoint(100, 150), false);
+					await WaitAssert(() => scrollView.ScrollX == 100 && scrollView.ScrollY == 150
+						&& nativeScrolledCount > 0 && scrolledCount > 0,
+						message: "The initial native scroll must update managed offsets and raise Scrolled.");
+
+					foreach (var inset in new[] { new UIEdgeInsets(top, left, 0, 0), UIEdgeInsets.Zero })
+					{
+						nativeScrolledCount = 0;
+						scrolledCount = 0;
+						// Let UIKit invoke AdjustedContentInsetDidChange; do not scroll again or call the managed receiver.
+						platformView.ContentInset = inset;
+						platformView.LayoutIfNeeded();
+						await Task.Yield();
+
+						Assert.Equal(inset, platformView.AdjustedContentInset);
+						Assert.Equal(useLegacyInsetBehavior ? 100d : 100 - (double)inset.Left, (double)platformView.ContentOffset.X, 3);
+						Assert.Equal(useLegacyInsetBehavior ? 150d : 150 - (double)inset.Top, (double)platformView.ContentOffset.Y, 3);
+						Assert.Equal(useLegacyInsetBehavior ? 100 + (double)inset.Left : 100d, scrollView.ScrollX, 3);
+						Assert.Equal(useLegacyInsetBehavior ? 150 + (double)inset.Top : 150d, scrollView.ScrollY, 3);
+						if (useLegacyInsetBehavior)
+							Assert.Equal(0, nativeScrolledCount);
+						else
+							Assert.True(nativeScrolledCount > 0, "Rebasing must notify native scroll observers.");
+						Assert.Equal(0, scrolledCount);
+					}
+				}
+				finally
+				{
+					platformView.Scrolled -= OnNativeScrolled;
+					scrollView.Scrolled -= OnScrolled;
+					AppContext.SetSwitch(MauiScrollView.UseLegacyScrollViewInsetBehaviorSwitch, wasConfigured && previousValue);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ScrollViewContentSizeSet()
 		{

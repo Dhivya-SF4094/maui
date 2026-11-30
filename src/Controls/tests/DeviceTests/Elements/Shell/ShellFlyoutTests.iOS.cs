@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -19,6 +20,68 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Theory]
+		[InlineData(140, 60, false)]
+		[InlineData(60, 140, false)]
+		[InlineData(140, 60, true)]
+		[InlineData(60, 140, true)]
+		public async Task FlyoutHeaderResizePreservesScrolledContentPosition(int headerHeight, int expectedNativeY, bool useLegacyInsetBehavior)
+		{
+			var header = new Grid { HeightRequest = 100, Margin = Thickness.Zero };
+			var scrollView = new ScrollView
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				Margin = Thickness.Zero,
+				Content = new Label
+				{
+					Text = "Scrollable flyout content",
+					HeightRequest = 10000
+				}
+			};
+
+			await RunShellTest(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Locked;
+				shell.FlyoutHeaderBehavior = FlyoutHeaderBehavior.Scroll;
+				shell.FlyoutHeader = header;
+				shell.FlyoutContent = scrollView;
+			},
+			async shell =>
+			{
+				await OpenFlyout((ShellRenderer)shell.Handler);
+				await OnLoadedAsync(scrollView);
+				var platformView = Assert.IsType<ScrollViewHandler>(scrollView.Handler).PlatformView;
+				Assert.NotNull(platformView.Window);
+				await AssertionExtensions.AssertEventually(() => platformView.ContentInset.Top == 100);
+				Assert.Equal(UIScrollViewContentInsetAdjustmentBehavior.Never, platformView.ContentInsetAdjustmentBehavior);
+				Assert.Equal(100d, (double)platformView.AdjustedContentInset.Top, 3);
+				Assert.True(platformView.ContentSize.Height > platformView.Bounds.Height + 200);
+
+				platformView.SetContentOffset(new CGPoint(0, 100), false);
+				await AssertionExtensions.AssertEventually(() => scrollView.ScrollY == 200);
+				Assert.Equal(100d, (double)platformView.ContentOffset.Y, 3);
+
+				var wasConfigured = AppContext.TryGetSwitch(MauiScrollView.UseLegacyScrollViewInsetBehaviorSwitch, out var previousValue);
+				try
+				{
+					AppContext.SetSwitch(MauiScrollView.UseLegacyScrollViewInsetBehaviorSwitch, useLegacyInsetBehavior);
+					// Resize the actual Shell header without issuing another scroll request.
+					header.HeightRequest = headerHeight;
+					await AssertionExtensions.AssertEventually(() => platformView.ContentInset.Top == headerHeight);
+
+					Assert.Equal((double)headerHeight, (double)platformView.AdjustedContentInset.Top, 3);
+					Assert.Equal((double)expectedNativeY, (double)platformView.ContentOffset.Y, 3);
+					Assert.Equal(200d, scrollView.ScrollY, 3);
+					Assert.Equal(0d, (double)platformView.ContentOffset.X, 3);
+					Assert.Equal(0d, scrollView.ScrollX, 3);
+				}
+				finally
+				{
+					AppContext.SetSwitch(MauiScrollView.UseLegacyScrollViewInsetBehaviorSwitch, wasConfigured && previousValue);
+				}
+			});
+		}
+
 #if IOS
 		[Theory]
 		[InlineData("Items", true)]

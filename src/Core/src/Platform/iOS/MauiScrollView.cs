@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
 	public class MauiScrollView : UIScrollView, IUIViewLifeCycleEvents, ICrossPlatformLayoutBacking, IPlatformMeasureInvalidationController
 	{
 		internal const nint ContentTag = 0x845fed;
+		internal const string UseLegacyScrollViewInsetBehaviorSwitch = "Microsoft.Maui.Platform.iOS.UseLegacyScrollViewInsetBehavior";
 
 		/// <summary>
 		/// Flag indicating whether the parent view hierarchy should be invalidated when this view is moved to a window.
@@ -155,7 +156,8 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		public override void AdjustedContentInsetDidChange()
 		{
-			var scrollView = View as IScrollView;
+			var useLegacyInsetBehavior = AppContext.TryGetSwitch(UseLegacyScrollViewInsetBehaviorSwitch, out var useLegacy) && useLegacy;
+			var scrollView = useLegacyInsetBehavior ? null : View as IScrollView;
 			var horizontalOffset = scrollView?.HorizontalOffset ?? 0;
 			var verticalOffset = scrollView?.VerticalOffset ?? 0;
 
