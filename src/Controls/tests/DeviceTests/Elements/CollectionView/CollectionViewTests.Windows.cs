@@ -20,6 +20,84 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public async Task CollectionView2MeasureFirstItemTracksGrowthAfterWrapperChanges()
+		{
+			SetupBuilderCollectionView2();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 320,
+				ItemsSource = new[] { "Item" },
+				ItemSizingStrategy = ItemSizingStrategy.MeasureFirstItem,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Item" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				Label label = null;
+				await AssertEventually(() =>
+					(label = collectionView.LogicalChildrenInternal.OfType<Label>().FirstOrDefault(candidate => candidate.IsLoaded))
+						?.Handler?.PlatformView is UI.Xaml.Controls.TextBlock { IsLoaded: true } &&
+					handler.GetCachedFirstItemSize().Height is > 0 and < 80,
+					timeout: 5000, message: "First item size was not cached");
+
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				var platformLabel = labelHandler.PlatformView;
+				var host = Assert.IsType<ElementWrapper>(platformLabel.Parent);
+
+				label.BackgroundColor = Colors.Red;
+				var wrapper = Assert.IsType<WrapperView>(labelHandler.ContainerView);
+				await AssertEventually(() => wrapper.IsLoaded && ReferenceEquals(host.Content, wrapper),
+					timeout: 5000, message: "Wrapper was not hosted");
+				platformLabel.MinHeight = 80;
+				await AssertEventually(() => handler.GetCachedFirstItemSize().Height >= 80,
+					timeout: 5000, message: "Cached size did not grow after adding the wrapper");
+
+				label.BackgroundColor = null;
+				await AssertEventually(() => platformLabel.IsLoaded && ReferenceEquals(host.Content, platformLabel),
+					timeout: 5000, message: "Platform view was not restored to the host");
+				platformLabel.MinHeight = 120;
+				await AssertEventually(() => handler.GetCachedFirstItemSize().Height >= 120,
+					timeout: 5000, message: "Cached size did not grow after removing the wrapper");
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2WrapperDoesNotRevealNativeStyleTransform()
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Header", TranslationX = 10 };
+			var collectionView = new CollectionView { Header = label, ItemsSource = new[] { "Item" } };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async _ =>
+			{
+				await AssertEventually(() => label.Handler?.PlatformView is UI.Xaml.Controls.TextBlock { IsLoaded: true });
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				var platformLabel = labelHandler.PlatformView;
+
+				var style = new UI.Xaml.Style(typeof(UI.Xaml.Controls.TextBlock));
+				style.Setters.Add(new WSetter(UIElement.RenderTransformProperty, new UI.Xaml.Media.TranslateTransform { X = 5 }));
+				platformLabel.Style = style;
+				Assert.Equal(10d, Translation(platformLabel));
+
+				label.BackgroundColor = Colors.Red;
+				var wrapper = Assert.IsType<WrapperView>(labelHandler.ContainerView);
+				await AssertEventually(() => UI.Xaml.Media.VisualTreeHelper.GetParent(platformLabel) == wrapper);
+				Assert.Equal(10d, Translation(wrapper));
+				Assert.Null(platformLabel.RenderTransform);
+
+				label.TranslationX = 20;
+				label.BackgroundColor = null;
+				Assert.Null(labelHandler.ContainerView);
+				Assert.Equal(20d, Translation(platformLabel));
+			});
+
+			static double Translation(FrameworkElement view) =>
+				view.RenderTransform?.TransformPoint(default).X ?? 0;
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]

@@ -377,9 +377,49 @@ internal partial class ElementWrapper : ContentControl
 		if (_observedContent != null && _contentSizeChangedHandler != null)
 		{
 			_observedContent.SizeChanged -= _contentSizeChangedHandler;
-			_contentSizeChangedHandler = null;
-			_observedContent = null;
 		}
+
+		_contentSizeChangedHandler = null;
+		_observedContent = null;
+	}
+
+	void ObserveContentSize(SizeChangedEventHandler sizeChangedHandler)
+	{
+		UnwireContentSizeObserver();
+		_contentSizeChangedHandler = sizeChangedHandler;
+		UpdateObservedContent();
+	}
+
+	// A container change can reparent the platform view or replace Content, so keep observing the hosted view.
+	void UpdateObservedContent()
+	{
+		if (_contentSizeChangedHandler is null)
+		{
+			return;
+		}
+
+		var target = (VirtualView?.Handler as IPlatformViewHandler)?.PlatformView ?? Content as FrameworkElement;
+		if (ReferenceEquals(target, _observedContent))
+		{
+			return;
+		}
+
+		if (_observedContent is not null)
+		{
+			_observedContent.SizeChanged -= _contentSizeChangedHandler;
+		}
+
+		_observedContent = target;
+		if (target is not null)
+		{
+			target.SizeChanged += _contentSizeChangedHandler;
+		}
+	}
+
+	protected override void OnContentChanged(object oldContent, object newContent)
+	{
+		base.OnContentChanged(oldContent, newContent);
+		UpdateObservedContent();
 	}
 
 	public ElementWrapper(IMauiContext context)
@@ -500,7 +540,7 @@ internal partial class ElementWrapper : ContentControl
 			if (currentCached.IsEmpty)
 			{
 				// For first item with images: Hook into content's SizeChanged to update cache when images load
-				if (VirtualView is View firstView && Content is FrameworkElement content)
+				if (VirtualView is View && Content is FrameworkElement)
 				{
 					void OnContentSizeChanged(object? sender, Microsoft.UI.Xaml.SizeChangedEventArgs e)
 					{
@@ -511,21 +551,9 @@ internal partial class ElementWrapper : ContentControl
 							InvalidateMeasure();
 						}
 					}
-					void OnContentUnloaded(object? sender, RoutedEventArgs e)
-					{
-						if (sender is FrameworkElement element)
-						{
-							element.SizeChanged -= OnContentSizeChanged;
-							element.Unloaded -= OnContentUnloaded;
-						}
-						_contentSizeChangedHandler = null;
-						_observedContent = null;
-					}
-					// Store delegate and content so RecycleElement can unsubscribe directly.
-					_contentSizeChangedHandler = OnContentSizeChanged;
-					_observedContent = content;
-					content.SizeChanged += OnContentSizeChanged;
-					content.Unloaded += OnContentUnloaded;
+					// Stored so RecycleElement can unsubscribe directly. Reparenting into or out of a
+					// WrapperView raises Unloaded on the platform view, so that event must not end observation.
+					ObserveContentSize(OnContentSizeChanged);
 				}
 				handler.SetCachedFirstItemSize(measuredSize);
 			}

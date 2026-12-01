@@ -1200,6 +1200,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Resolve empty view
 		var oldMauiEmptyView = _mauiEmptyView;
+		_mauiEmptyView = null;
 		_emptyView = emptyViewTemplate != null
 			? ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, emptyViewTemplate, MauiContext!, ref _mauiEmptyView, ItemsView)
 			: emptyView switch
@@ -1303,8 +1304,9 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
-		// Save old logical child reference before realization overwrites _mauiHeader via ref
+		// Save the old logical child before resolving its replacement.
 		var oldMauiHeader = _mauiHeader;
+		_mauiHeader = null;
 
 		// If HeaderTemplate is set, use it regardless of header value
 		if (headerTemplate is not null)
@@ -1386,8 +1388,9 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
-		// Save old logical child reference before realization overwrites _mauiFooter via ref
+		// Save the old logical child before resolving its replacement.
 		var oldMauiFooter = _mauiFooter;
+		_mauiFooter = null;
 
 		// If FooterTemplate is set, use it regardless of footer value
 		if (footerTemplate is not null)

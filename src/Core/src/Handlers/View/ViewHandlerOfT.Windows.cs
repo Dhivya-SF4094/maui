@@ -124,21 +124,28 @@ namespace Microsoft.Maui.Handlers
 		static void MoveTransformation(FrameworkElement source, FrameworkElement destination)
 		{
 			// Transform mappers target the outermost view. Move their local values without copying style defaults.
-			var transform = source.ReadLocalValue(UIElement.RenderTransformProperty) as Transform;
-			var projection = source.ReadLocalValue(UIElement.ProjectionProperty) as Projection;
-			if (transform is null && projection is null)
+			MoveLocalTransformValue(source, destination, UIElement.RenderTransformProperty);
+			MoveLocalTransformValue(source, destination, UIElement.ProjectionProperty);
+
+			var origin = source.ReadLocalValue(UIElement.RenderTransformOriginProperty);
+			if (origin != DependencyProperty.UnsetValue)
+			{
+				source.ClearValue(UIElement.RenderTransformOriginProperty);
+				destination.SetValue(UIElement.RenderTransformOriginProperty, origin);
+			}
+		}
+
+		static void MoveLocalTransformValue(FrameworkElement source, FrameworkElement destination, DependencyProperty property)
+		{
+			var value = source.ReadLocalValue(property);
+			if (value is not (null or Transform or Projection))
 			{
 				return;
 			}
 
-			var origin = source.RenderTransformOrigin;
-			source.ClearValue(UIElement.RenderTransformProperty);
-			source.ClearValue(UIElement.ProjectionProperty);
-			source.ClearValue(UIElement.RenderTransformOriginProperty);
-
-			destination.RenderTransformOrigin = origin;
-			destination.RenderTransform = transform;
-			destination.Projection = projection;
+			// Clearing would let a WinUI style setter apply on the source in addition to the moved value.
+			source.SetValue(property, null);
+			destination.SetValue(property, value);
 		}
 	}
 }

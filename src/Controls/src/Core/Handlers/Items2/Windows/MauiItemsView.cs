@@ -6,6 +6,7 @@ using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using WApp = Microsoft.UI.Xaml.Application;
@@ -222,7 +223,11 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 		var host = previous as WGrid;
 		if (content is null || view is null)
 		{
-			host?.Children.Clear();
+			if (host is not null)
+			{
+				host.ClearValue(UIElement.VisibilityProperty);
+				host.Children.Clear();
+			}
 			return content;
 		}
 
@@ -232,6 +237,13 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 		{
 			children.Clear();
 			children.Add(content);
+			// The platform view remains the visibility source when its wrapper changes.
+			BindingOperations.SetBinding(host, UIElement.VisibilityProperty, new UI.Xaml.Data.Binding
+			{
+				Source = view.Handler?.PlatformView ?? content,
+				Path = new PropertyPath(nameof(UIElement.Visibility)),
+				Mode = UI.Xaml.Data.BindingMode.OneWay
+			});
 		}
 #pragma warning restore RS0030
 		ItemsViewExtensions.ApplyMauiLayoutProperties(view, host);
