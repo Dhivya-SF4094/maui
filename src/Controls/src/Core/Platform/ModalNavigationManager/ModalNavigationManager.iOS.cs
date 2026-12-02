@@ -26,26 +26,64 @@ namespace Microsoft.Maui.Controls.Platform
 			_window.Resumed += (_, _) => SyncPlatformModalStack();
 			_window.HandlerChanging += OnPlatformWindowHandlerChanging;
 			_window.Destroying += (_, _) => _platformActivated = false;
-			_window.PropertyChanging += OnWindowPropertyChanging;
 			_platformActivated = _window.IsActivated;
 		}
 
-		void OnWindowPropertyChanging(object sender, PropertyChangingEventArgs e)
+		partial void OnRootPageChanging(Page newPage)
 		{
-			if (e.PropertyName != Window.PageProperty.PropertyName)
+			if (!_platformModalPages.Contains(newPage) ||
+				PlatformOverride is not null ||
+				newPage.Handler is not IPlatformViewHandler handler ||
+				handler.ViewController?.ParentViewController is not ControlsModalWrapper wrapper)
 			{
 				return;
 			}
 
-			if (_currentPage is not null &&
-				_currentPage.Handler is IPlatformViewHandler pvh &&
-				pvh.ViewController?.PresentedViewController is ModalWrapper &&
-				_window.Page != _currentPage)
+			var modalPages = new List<Page>(ModalStack);
+			foreach (var modal in _platformModalPages)
 			{
-				ClearModalPages(xplat: true, platform: true);
+				if (!modalPages.Contains(modal))
+					modalPages.Add(modal);
+			}
 
-				// Dismissing the root modal will dismiss everything
-				pvh.ViewController.DismissViewController(false, null);
+			var firstModalHandler = _platformModalPages[0].Handler as IPlatformViewHandler;
+			var presenter = firstModalHandler?.ViewController?.ParentViewController?.PresentingViewController;
+
+			// The promoted page must leave both modal stacks before reconciliation can dispose it.
+			ClearModalPages(xplat: true, platform: true);
+
+			// Start dismissal while UIKit can still traverse the complete presentation hierarchy.
+			var dismissalTask = presenter?.DismissViewControllerAsync(false) ?? Task.CompletedTask;
+			wrapper.DetachPage();
+
+			foreach (var modal in modalPages)
+				_window.RemoveModalPage(modal);
+
+			TaskCompletionSource dismissFinished = new TaskCompletionSource();
+			_waitForModalToFinishTask = dismissFinished.Task;
+			DismissModalPagesAsync().FireAndForget(handler);
+
+			async Task DismissModalPagesAsync()
+			{
+				_waitForModalToFinish = true;
+				try
+				{
+					await dismissalTask;
+
+					foreach (var modal in modalPages)
+					{
+						if (modal != newPage && modal.Parent is null)
+							DisposeHelpers.DisposeModalAndChildHandlers(modal);
+					}
+
+					wrapper.Dispose();
+				}
+				finally
+				{
+					_waitForModalToFinish = false;
+					dismissFinished.SetResult();
+					SyncModalStackWhenPlatformIsReady();
+				}
 			}
 		}
 

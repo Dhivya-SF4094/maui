@@ -786,6 +786,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_currentPage != _window.Page)
 			{
 				var previousPage = _currentPage;
+				OnRootPageChanging(_window.Page);
 				_currentPage = _window.Page;
 
 				if (previousPage is not null)
@@ -807,6 +808,8 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 		}
+
+		partial void OnRootPageChanging(Page newPage);
 
 		void OnCurrentPageHandlerChanged(object? sender, EventArgs e)
 		{

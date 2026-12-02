@@ -487,6 +487,12 @@ namespace Microsoft.Maui.Controls
 			IsActivated = false;
 		}
 
+		internal void RemoveModalPage(Page modalPage)
+		{
+			_visualChildren.Remove(modalPage);
+			RemoveLogicalChild(modalPage);
+		}
+
 		internal void OnModalPopped(Page modalPage)
 		{
 			int index = _visualChildren.IndexOf(modalPage);

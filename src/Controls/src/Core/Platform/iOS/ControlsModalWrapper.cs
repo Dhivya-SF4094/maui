@@ -151,13 +151,23 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public override bool ShouldAutomaticallyForwardRotationMethods => true;
 
+		internal void DetachPage()
+		{
+			if (_modal?.ViewController is UIViewController controller)
+			{
+				controller.WillMoveToParentViewController(null);
+				controller.ViewIfLoaded?.RemoveFromSuperview();
+				controller.RemoveFromParentViewController();
+			}
+		}
+
 		public override void ViewDidLayoutSubviews()
 		{
 			base.ViewDidLayoutSubviews();
 			
 			// Defensive check to prevent crashes during iOS snapshot creation
 			// when VirtualView may be disposed during app state transitions
-			if (_modal?.VirtualView is Page)
+			if (_modal?.VirtualView is Page && _modal.ViewController?.ParentViewController == this)
 			{
 				_modal?.PlatformArrange(new Rect(0, 0, View!.Bounds.Width, View.Bounds.Height));
 			}
@@ -198,9 +208,11 @@ namespace Microsoft.Maui.Controls.Platform
 				SetNeedsUpdateOfHomeIndicatorAutoHidden();
 		}
 
-		public override UIViewController ChildViewControllerForStatusBarStyle()
+		public override UIViewController? ChildViewControllerForStatusBarStyle()
 		{
-			return ChildViewControllers.Last();
+			return ChildViewControllers.Length > 0
+				? ChildViewControllers.Last()
+				: base.ChildViewControllerForStatusBarStyle();
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The modal page PropertyChanged subscription is removed in Dispose before the modal handler is released.")]
