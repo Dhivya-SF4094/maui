@@ -218,6 +218,13 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 		CancelPendingAccessibilityFocus();
 		CleanUpAutomationEvents();
 
+		if (_emptyViewContentControl is not null)
+			_emptyViewContentControl.Content = null;
+		if (_headerContentControl is not null)
+			_headerContentControl.Content = null;
+		if (_footerContentControl is not null)
+			_footerContentControl.Content = null;
+
 		base.OnApplyTemplate();
 
 		// WinUI's base.OnApplyTemplate() re-assigns ItemTransitionProvider to its

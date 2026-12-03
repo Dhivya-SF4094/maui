@@ -22,6 +22,11 @@ using WRect = Windows.Foundation.Rect;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
+
+sealed partial class SupplementaryViewHost : UI.Xaml.Controls.Grid
+{
+}
+
 /// <summary>
 /// Base handler for ItemsView controls on Windows, providing item source management,
 /// layout, scrolling, snap points, empty views, headers, and footers.
@@ -86,6 +91,34 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		GridItemsLayout gridLayout => gridLayout.Orientation == ItemsLayoutOrientation.Horizontal,
 		_ => false
 	};
+
+	static FrameworkElement? HostSupplementaryView(FrameworkElement? element, View? view, FrameworkElement? previousHost)
+	{
+		if (element is null || view?.Handler is not IViewHandler handler ||
+			!ReferenceEquals(element, handler.ContainerView ?? handler.PlatformView) ||
+			handler.PlatformView is not FrameworkElement platformView)
+		{
+			return element;
+		}
+
+		if (element.Parent is SupplementaryViewHost existingHost)
+			return existingHost;
+
+#pragma warning disable RS0030 // Supplementary hosts are populated once and reused during mapping.
+		// Parent may still be null when both content and template are mapped before the host is loaded.
+		if (previousHost is SupplementaryViewHost cachedHost && cachedHost.Children.Contains(element))
+			return cachedHost;
+
+		var host = new SupplementaryViewHost();
+		host.Children.Add(element);
+#pragma warning restore RS0030
+		host.SetBinding(UIElement.VisibilityProperty, new UI.Xaml.Data.Binding
+		{
+			Source = platformView,
+			Path = new PropertyPath(nameof(UIElement.Visibility))
+		});
+		return host;
+	}
 
 	public ItemsViewHandler2() : base(ItemsViewMapper)
 	{
@@ -1200,6 +1233,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Resolve empty view
 		var oldMauiEmptyView = _mauiEmptyView;
+		var oldEmptyView = _emptyView;
 		_emptyView = emptyViewTemplate != null
 			? ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, emptyViewTemplate, MauiContext!, ref _mauiEmptyView, ItemsView)
 			: emptyView switch
@@ -1225,7 +1259,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// The MAUI layout system does not handle these when the view is hosted
 		// outside a MAUI layout (i.e. inside a WinUI ContentControl), so we
 		// must transfer them manually — same as we do for Header and Footer.
-		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiEmptyView, _emptyView as Microsoft.UI.Xaml.FrameworkElement);
+		_emptyView = HostSupplementaryView(_emptyView, _mauiEmptyView, oldEmptyView);
+		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiEmptyView, _emptyView);
 
 		(PlatformView as IEmptyView)?.SetEmptyView(_emptyView, _mauiEmptyView);
 		UpdateEmptyViewVisibility();
@@ -1311,6 +1346,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Save old logical child reference before realization overwrites _mauiHeader via ref
 		var oldMauiHeader = _mauiHeader;
+		var oldHeader = _header;
 
 		// If HeaderTemplate is set, use it regardless of header value
 		if (headerTemplate is not null)
@@ -1343,6 +1379,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		_header = HostSupplementaryView(_header, _mauiHeader, oldHeader);
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiHeader, _header);
 
 		if (PlatformView is MauiItemsView platformItemsView && _header is not null)
@@ -1396,6 +1433,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Save old logical child reference before realization overwrites _mauiFooter via ref
 		var oldMauiFooter = _mauiFooter;
+		var oldFooter = _footer;
 
 		// If FooterTemplate is set, use it regardless of footer value
 		if (footerTemplate is not null)
@@ -1428,6 +1466,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		_footer = HostSupplementaryView(_footer, _mauiFooter, oldFooter);
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiFooter, _footer);
 
 		if (PlatformView is MauiItemsView platformItemsView && _footer is not null)

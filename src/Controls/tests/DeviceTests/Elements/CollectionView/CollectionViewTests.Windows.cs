@@ -10,6 +10,7 @@ using Microsoft.Maui.Controls.Handlers.Items2;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Xunit;
@@ -20,6 +21,198 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData("item", false)]
+		[InlineData("item", true)]
+		[InlineData("header", false)]
+		[InlineData("header", true)]
+		[InlineData("footer", false)]
+		[InlineData("footer", true)]
+		[InlineData("empty", false)]
+		[InlineData("empty", true)]
+		public async Task CollectionView2LabelRemainsHostedWhenContainerChanges(string location, bool initiallyWrapped)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label
+			{
+				Text = "Content",
+				BackgroundColor = initiallyWrapped ? Colors.Red : null,
+				TranslationX = 10,
+				Margin = 8
+			};
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = location == "empty" ? Array.Empty<string>() : new[] { "item" }
+			};
+			switch (location)
+			{
+				case "item":
+					collectionView.ItemTemplate = new Controls.DataTemplate(() => label);
+					break;
+				case "header":
+					collectionView.Header = label;
+					break;
+				case "footer":
+					collectionView.Footer = label;
+					break;
+				case "empty":
+					collectionView.EmptyView = label;
+					break;
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => label.Handler is LabelHandler lh && lh.PlatformView.IsLoaded);
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				var native = labelHandler.PlatformView;
+				var originalRoot = (FrameworkElement)(labelHandler.ContainerView ?? native);
+				var host = Assert.IsAssignableFrom<UI.Xaml.Controls.Grid>(originalRoot.Parent);
+
+				bool isSupplementary = location is "header" or "footer" or "empty";
+				for (int i = 0; i < 2; i++)
+				{
+					var expectedTranslation = label.TranslationX;
+					label.BackgroundColor = label.BackgroundColor is null ? Colors.Red : null;
+					var root = (FrameworkElement)(labelHandler.ContainerView ?? native);
+					Assert.Equal(label.BackgroundColor is not null, labelHandler.ContainerView is not null);
+					Assert.Same(host, root.Parent);
+					await AssertEventually(() => root.IsLoaded && native.IsLoaded &&
+						native.ActualWidth > 0 && native.ActualHeight > 0);
+					AssertTranslation(root, expectedTranslation);
+
+					// Changing the transform while in this state must only affect the current root.
+					label.TranslationX = expectedTranslation + 10;
+					AssertTranslation(root, label.TranslationX);
+					if (labelHandler.ContainerView is not null)
+					{
+						Assert.Same(native, Assert.IsType<WrapperView>(labelHandler.ContainerView).Child);
+						AssertNativeTransformIsIdentity();
+					}
+
+					if (isSupplementary)
+						Assert.Equal(new UI.Xaml.Thickness(8), host.Margin);
+				}
+
+				void AssertTranslation(FrameworkElement root, double expected)
+				{
+					var transform = Assert.IsType<UI.Xaml.Media.CompositeTransform>(root.RenderTransform);
+					Assert.Equal(expected, transform.TranslateX);
+				}
+
+				void AssertNativeTransformIsIdentity()
+				{
+					var origin = new global::Windows.Foundation.Point(0, 0);
+					var xAxis = new global::Windows.Foundation.Point(1, 0);
+					var yAxis = new global::Windows.Foundation.Point(0, 1);
+					var transform = native.RenderTransform;
+					Assert.Equal(origin, transform?.TransformPoint(origin) ?? origin);
+					Assert.Equal(xAxis, transform?.TransformPoint(xAxis) ?? xAxis);
+					Assert.Equal(yAxis, transform?.TransformPoint(yAxis) ?? yAxis);
+				}
+
+				if (isSupplementary)
+				{
+					label.IsVisible = false;
+					await AssertEventually(() => host.Visibility == UI.Xaml.Visibility.Collapsed);
+					label.IsVisible = true;
+					await AssertEventually(() => host.Visibility == UI.Xaml.Visibility.Visible);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2ImageRemainsHostedWhenAspectChanges()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Image, ImageHandler>();
+			}));
+
+			var image = new Image { WidthRequest = 50, HeightRequest = 50, Aspect = Aspect.AspectFit };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => image)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => image.Handler is ImageHandler ih && ih.PlatformView.IsLoaded);
+				var imageHandler = Assert.IsType<ImageHandler>(image.Handler);
+				var native = imageHandler.PlatformView;
+				var host = Assert.IsAssignableFrom<UI.Xaml.Controls.Grid>(native.Parent);
+
+				image.Aspect = Aspect.AspectFill;
+				var wrapper = Assert.IsType<WrapperView>(imageHandler.ContainerView);
+				Assert.Same(host, wrapper.Parent);
+				Assert.Same(wrapper, native.Parent);
+				await AssertEventually(() => native.IsLoaded);
+
+				image.Aspect = Aspect.AspectFit;
+				Assert.Null(imageHandler.ContainerView);
+				Assert.Same(host, native.Parent);
+				await AssertEventually(() => native.IsLoaded);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionView2MeasureFirstItemUpdatesAfterContainerChanges(bool initiallyWrapped)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label
+			{
+				Text = "Content",
+				HeightRequest = 40,
+				BackgroundColor = initiallyWrapped ? Colors.Red : null
+			};
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemSizingStrategy = ItemSizingStrategy.MeasureFirstItem,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => label)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() =>
+					label.Handler is LabelHandler lh && lh.PlatformView.IsLoaded &&
+					lh.PlatformView.ActualHeight >= 39.5 &&
+					!handler.GetCachedFirstItemSize().IsEmpty &&
+					handler.GetCachedFirstItemSize().Height >= 39.5);
+
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				var native = labelHandler.PlatformView;
+				var item = native.GetParentOfType<ElementWrapper>();
+				Assert.NotNull(item);
+				Assert.True(handler.GetCachedFirstItemSize().Height < 120);
+
+				label.BackgroundColor = initiallyWrapped ? null : Colors.Red;
+				Assert.Equal(!initiallyWrapped, labelHandler.ContainerView is not null);
+				await Task.Delay(100);
+				await AssertEventually(() => native.IsLoaded && item.IsLoaded);
+
+				label.HeightRequest = 120;
+				await AssertEventually(() =>
+					handler.GetCachedFirstItemSize().Height >= 119.5 &&
+					item.ActualHeight >= 119.5 &&
+					native.ActualHeight >= 119.5,
+					timeout: 5000,
+					message: "The cached size and rendered item should grow after the container changes.");
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

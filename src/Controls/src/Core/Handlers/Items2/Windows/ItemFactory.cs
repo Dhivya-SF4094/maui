@@ -423,14 +423,20 @@ internal partial class ElementWrapper : ContentControl
 
 			var platformView = VirtualView.ToPlatform(_context);
 			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
-			Content = platformView;
+			// A stable panel lets the handler replace its child when a container is added or removed.
+			var host = new UI.Xaml.Controls.Grid();
+#pragma warning disable RS0030 // The host's children are populated only once.
+			host.Children.Add(platformView);
+#pragma warning restore RS0030
+			Content = host;
 			UpdateAccessibilityView();
 		}
 	}
 
 	internal void UpdateAccessibilityView()
 	{
-		if (Content is not FrameworkElement platformView || VirtualView is not Element element)
+		if (VirtualView is not Element element || VirtualView.Handler is not IViewHandler viewHandler ||
+			(viewHandler.ContainerView ?? viewHandler.PlatformView) is not FrameworkElement platformView)
 		{
 			return;
 		}
