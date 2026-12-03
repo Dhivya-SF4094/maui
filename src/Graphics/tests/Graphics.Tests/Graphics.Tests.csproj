@@ -10,6 +10,7 @@
 
 	<ItemGroup>
 		<Compile Include="..\..\src\Graphics\Matrix3x2Extensions.cs" Link="Matrix3x2Extensions.cs" />
+		<Compile Include="..\..\samples\GraphicsTester.Skia.Console\TextPathConverter.cs" Link="TextPathConverter.cs" />
 	</ItemGroup>
 
 	<ItemGroup>
