@@ -73,10 +73,19 @@ The value is captured once at initialization time.
 For a named XAML root, a simple property path such as `{Root.ShowDetails}` or
 its negation `{!Root.ShowDetails}` on a bindable target binds to the root instance
 and updates when that property raises `PropertyChanged`, provided the root name
-does not conflict with a BindingContext member. This also applies when
-`x:DataType` is the page class itself. Paths through the root's BindingContext,
-such as `{Root.BindingContext.Message}`, and other page-local expressions retain
-the one-time evaluation behavior.
+does not conflict with a BindingContext member. Direct access to
+`{Root.BindingContext}` binds to the root instance and follows later
+BindingContext assignments, even when `x:DataType` is the page class. A nested
+path such as `{Root.BindingContext.Message}` is evaluated once against the
+explicitly named root.
+
+When the root name also exists on `x:DataType`, existing expression resolution
+and ambiguity diagnostics still apply to other expressions. A page-class
+`x:DataType` does not imply that `BindingContext` is the current page instance.
+To explicitly select the root for a conflicting property path, use a binding
+with an explicit source, for example
+`{Binding IsEnabled, Source={x:Reference Root}, x:DataType=local:MainPage}`.
+Other page-local expressions retain the one-time evaluation behavior.
 
 **4. Static Invocation**
 

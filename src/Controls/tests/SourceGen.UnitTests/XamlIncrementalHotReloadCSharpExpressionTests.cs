@@ -91,6 +91,74 @@ public partial class TestPage : ContentPage
 	}
 
 	[Fact]
+	public void NamedRootBindingContextPropertyChangeUsesRootSource()
+	{
+		const string xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="TestApp.TestPage" x:Name="Root">
+    <Button CommandParameter="__VALUE__" />
+</ContentPage>
+""";
+		RunGenerator(xaml.Replace("__VALUE__", "Initial", StringComparison.Ordinal), ViewModelCode, enableIncrementalHotReload: true);
+		var (result, _) = RunGenerator(xaml.Replace("__VALUE__", "{Root.BindingContext}", StringComparison.Ordinal), ViewModelCode, enableIncrementalHotReload: true);
+		var update = GetUCSource(result);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(update);
+		Assert.Contains("__source.BindingContext", update, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source, \"BindingContext\")", update, StringComparison.Ordinal);
+		Assert.Contains("Source = this", update, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NamedRootBindingContextPathChangeUsesLocalValue()
+	{
+		const string xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="TestApp.TestPage" x:Name="Root">
+    <Label Text="__VALUE__" />
+</ContentPage>
+""";
+		RunGenerator(xaml.Replace("__VALUE__", "Initial", StringComparison.Ordinal), ViewModelCode, enableIncrementalHotReload: true);
+		var (result, _) = RunGenerator(xaml.Replace("__VALUE__", "{Root.BindingContext.Message}", StringComparison.Ordinal), ViewModelCode, enableIncrementalHotReload: true);
+		var update = GetUCSource(result);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(update);
+		Assert.Contains("RemoveBinding(global::Microsoft.Maui.Controls.Label.TextProperty)", update, StringComparison.Ordinal);
+		Assert.Contains("SetValue(global::Microsoft.Maui.Controls.Label.TextProperty, Root.BindingContext.Message)", update, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", update, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PageTypedBindingContextExpressionChangeKeepsContextSource()
+	{
+		const string xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.TestPage" x:Name="Root"
+             x:DataType="local:TestPage">
+    <Label IsVisible="__VALUE__" />
+</ContentPage>
+""";
+		RunGenerator(xaml.Replace("__VALUE__", "True", StringComparison.Ordinal), ViewModelCode, enableIncrementalHotReload: true);
+		var (result, _) = RunGenerator(xaml.Replace("__VALUE__", "{!Root.IsEnabled}", StringComparison.Ordinal), ViewModelCode, enableIncrementalHotReload: true);
+		var update = GetUCSource(result);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(update);
+		Assert.Contains("!__source.Root.IsEnabled", update, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source.Root, \"IsEnabled\")", update, StringComparison.Ordinal);
+		Assert.DoesNotContain("Source = this", update, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void ReusingRootNameForChildDoesNotAssignIncompatibleField()
 	{
 		const string xaml =

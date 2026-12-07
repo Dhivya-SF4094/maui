@@ -2813,11 +2813,20 @@ static class UpdateComponentCodeWriter
 		if (!TryResolveBindablePropertyFieldFqn(ownerType, propName, out var bpName))
 			return false;
 
+		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
 		TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol);
 		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
 		expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 		expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-		var useRootSource = SetPropertyHelpers.TryGetNamedRootBindingExpression(markupNode, expressionCode, dataTypeSymbol, rootType, compilation, out var rootExpression);
+		var namedRootExpressionKind = SetPropertyHelpers.GetNamedRootExpressionKind(markupNode, expressionCode, dataTypeSymbol, compilation, out var rootExpression);
+		if (namedRootExpressionKind == SetPropertyHelpers.NamedRootExpressionKind.Local)
+		{
+			var localExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(expressionCode, compilation, rootType);
+			codeWriter.WriteLine($"{setBindingTarget}.RemoveBinding({bpName});");
+			codeWriter.WriteLine($"{setBindingTarget}.SetValue({bpName}, {localExpression});");
+			return true;
+		}
+		var useRootSource = namedRootExpressionKind == SetPropertyHelpers.NamedRootExpressionKind.Binding;
 		if (useRootSource)
 		{
 			expressionCode = rootExpression;
@@ -2825,7 +2834,6 @@ static class UpdateComponentCodeWriter
 		}
 		if (dataTypeSymbol == null)
 			return false;
-		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
 
 		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expressionCode, dataTypeSymbol, rootType, compilation, useRootSource);
 		return true;

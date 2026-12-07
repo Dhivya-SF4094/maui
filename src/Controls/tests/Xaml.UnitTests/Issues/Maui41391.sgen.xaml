@@ -9,5 +9,6 @@
         <Label x:Name="shown" IsVisible="{Root.ShowDetails}" />
         <Label x:Name="hidden" IsVisible="{!Root.ShowDetails}" />
         <Label x:Name="viewModelLabel" Text="{Message}" />
+        <Button x:Name="contextButton" CommandParameter="{Root.BindingContext}" />
     </VerticalStackLayout>
 </ContentPage>

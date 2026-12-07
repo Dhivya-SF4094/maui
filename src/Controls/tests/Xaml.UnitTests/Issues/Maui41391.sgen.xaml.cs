@@ -44,7 +44,10 @@ public partial class Maui41391 : ContentPage
 			try
 			{
 				var viewModel = new Maui41391ViewModel();
-				var page = new Maui41391 { BindingContext = viewModel };
+				var page = new Maui41391();
+				Assert.Null(page.contextButton.CommandParameter);
+				page.BindingContext = viewModel;
+				Assert.Same(viewModel, page.contextButton.CommandParameter);
 				Assert.Same(page, page.Root);
 				Assert.False(page.shown.IsVisible);
 				Assert.True(page.hidden.IsVisible);
@@ -56,7 +59,12 @@ public partial class Maui41391 : ContentPage
 				Assert.True(page.shown.IsVisible);
 				Assert.False(page.hidden.IsVisible);
 
+				var replacement = new Maui41391ViewModel();
+				page.BindingContext = replacement;
+				Assert.Same(replacement, page.contextButton.CommandParameter);
+
 				page.BindingContext = null;
+				Assert.Null(page.contextButton.CommandParameter);
 				page.ShowDetails = false;
 				Assert.False(page.shown.IsVisible);
 				Assert.True(page.hidden.IsVisible);

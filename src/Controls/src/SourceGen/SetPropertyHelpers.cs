@@ -56,7 +56,7 @@ static class SetPropertyHelpers
 		}
 
 		// C# expression that resolves to x:DataType (binding expression)
-		if (!asCollectionItem && TryHandleExpressionBinding(writer, parentVar, bpFieldSymbol, localName, valueNode, context))
+		if (!asCollectionItem && TryHandleExpressionBinding(writer, parentVar, bpFieldSymbol, localName, valueNode, context, getNodeValue))
 		{
 			return;
 		}
@@ -893,10 +893,10 @@ static class SetPropertyHelpers
 	}
 
 	/// <summary>
-	/// Handles C# expressions that should generate TypedBindings (when referencing x:DataType members).
+	/// Handles named-root expressions and C# expressions that require TypedBindings for x:DataType members.
 	/// Returns true if the expression was handled, false if it should fall through to other handlers.
 	/// </summary>
-	static bool TryHandleExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, INode valueNode, SourceGenContext context)
+	static bool TryHandleExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, INode valueNode, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate getNodeValue)
 	{
 		// Only handle ValueNode with Expression value
 		if (valueNode is not ValueNode vn || vn.Value is not Expression expression)
@@ -913,9 +913,15 @@ static class SetPropertyHelpers
 			return false;
 
 		XDataTypeResolver.TryGetXDataType(parentElement, context, out var dataTypeSymbol);
-		if (TryGetNamedRootBindingExpression(valueNode, expression.Code, dataTypeSymbol, context.RootType, context.Compilation, out var rootExpression))
+		var namedRootExpressionKind = GetNamedRootExpressionKind(valueNode, expression.Code, dataTypeSymbol, context.Compilation, out var rootExpression);
+		if (namedRootExpressionKind == NamedRootExpressionKind.Binding)
 		{
 			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, rootExpression, context.RootType, context, vn, useRootSource: true);
+			return true;
+		}
+		if (namedRootExpressionKind == NamedRootExpressionKind.Local)
+		{
+			SetValue(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, valueNode, context, getNodeValue);
 			return true;
 		}
 
@@ -1018,7 +1024,14 @@ static class SetPropertyHelpers
 		}
 	}
 
-	internal static bool TryGetNamedRootBindingExpression(INode node, string expression, ITypeSymbol? dataType, ITypeSymbol? rootType, Compilation compilation, out string rootExpression)
+	internal enum NamedRootExpressionKind
+	{
+		None,
+		Binding,
+		Local,
+	}
+
+	internal static NamedRootExpressionKind GetNamedRootExpressionKind(INode node, string expression, ITypeSymbol? dataType, Compilation compilation, out string rootExpression)
 	{
 		rootExpression = expression;
 		var rootNode = node;
@@ -1028,11 +1041,11 @@ static class SetPropertyHelpers
 		if (rootNode is not RootNode root
 			|| !root.Properties.TryGetValue(XmlName.xName, out var nameNode)
 			|| nameNode is not ValueNode { Value: string rootName })
-			return false;
+			return NamedRootExpressionKind.None;
 
 		var syntax = SyntaxFactory.ParseExpression(expression);
 		if (syntax.ContainsDiagnostics)
-			return false;
+			return NamedRootExpressionKind.None;
 		ExpressionSyntax current = syntax;
 		while (true)
 		{
@@ -1044,38 +1057,93 @@ static class SetPropertyHelpers
 				break;
 		}
 
+		var (bindingContextMember, hasNestedBindingContextMembers) = FindNamedRootBindingContextPrefix(current, rootName.Trim());
+		if (bindingContextMember is not null)
+		{
+			if (hasNestedBindingContextMembers)
+				return NamedRootExpressionKind.Local;
+
+			// A direct Root.BindingContext path explicitly identifies the root instance,
+			// even when x:DataType also exposes the generated Root field.
+			rootExpression = expression.Remove(bindingContextMember.Expression.SpanStart, bindingContextMember.Name.SpanStart - bindingContextMember.Expression.SpanStart);
+			return NamedRootExpressionKind.Binding;
+		}
+
 		if (current is not MemberAccessExpressionSyntax member)
-			return false;
+		{
+			return NamedRootExpressionKind.None;
+		}
+
 		while (member.Expression is MemberAccessExpressionSyntax nested)
+		{
 			member = nested;
+		}
+
 		if (member.Expression is not IdentifierNameSyntax identifier
 			|| identifier.Identifier.ValueText != rootName.Trim())
-			return false;
+		{
+			return NamedRootExpressionKind.None;
+		}
 
-		// Rewriting Root.BindingContext.X to BindingContext.X would be treated as the x:DataType
-		// shorthand and lose the Root receiver; keep the existing local-expression behavior.
-		if (member.Name.Identifier.ValueText == "BindingContext")
-			return false;
-
-		// When x:DataType is the page itself (BindingContext = this), the member found on the data type
-		// is the generated root field, so it is not a conflicting BindingContext member.
 		if (dataType is not null
-			&& !IsSameOrDerivedFrom(dataType, rootType)
 			&& MemberResolver.HasMember(dataType, identifier.Identifier.ValueText, includeMethods: false, compilation))
-			return false;
+		{
+			return NamedRootExpressionKind.None;
+		}
 
 		rootExpression = expression.Remove(identifier.SpanStart, member.Name.SpanStart - identifier.SpanStart);
-		return true;
+		return NamedRootExpressionKind.Binding;
 	}
 
-	static bool IsSameOrDerivedFrom(ITypeSymbol type, ITypeSymbol? baseType)
+	static (MemberAccessExpressionSyntax? Access, bool HasNestedMembers) FindNamedRootBindingContextPrefix(ExpressionSyntax expression, string rootName, bool hasNestedMembers = false)
 	{
-		if (baseType is null)
-			return false;
-		for (var current = type; current is not null; current = current.BaseType)
-			if (SymbolEqualityComparer.Default.Equals(current, baseType))
-				return true;
-		return false;
+		while (expression is ParenthesizedExpressionSyntax parenthesized)
+		{
+			expression = parenthesized.Expression;
+		}
+
+		if (expression is PostfixUnaryExpressionSyntax postfix && postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+		{
+			return FindNamedRootBindingContextPrefix(postfix.Operand, rootName, hasNestedMembers);
+		}
+
+		if (expression is ConditionalAccessExpressionSyntax conditionalAccess)
+		{
+			return FindNamedRootBindingContextPrefix(conditionalAccess.Expression, rootName, hasNestedMembers: true);
+		}
+
+		if (expression is ElementAccessExpressionSyntax elementAccess)
+		{
+			return FindNamedRootBindingContextPrefix(elementAccess.Expression, rootName, hasNestedMembers: true);
+		}
+
+		if (expression is InvocationExpressionSyntax invocation)
+		{
+			return FindNamedRootBindingContextPrefix(invocation.Expression, rootName, hasNestedMembers: true);
+		}
+
+		if (expression is not MemberAccessExpressionSyntax memberAccess)
+		{
+			return default;
+		}
+
+		if (IsNamedRootIdentifier(memberAccess.Expression, rootName)
+			&& memberAccess.Name.Identifier.ValueText == "BindingContext")
+		{
+			return (memberAccess, hasNestedMembers);
+		}
+
+		return FindNamedRootBindingContextPrefix(memberAccess.Expression, rootName, hasNestedMembers: true);
+	}
+
+	static bool IsNamedRootIdentifier(ExpressionSyntax expression, string rootName)
+	{
+		while (expression is ParenthesizedExpressionSyntax parenthesized)
+			expression = parenthesized.Expression;
+		if (expression is PostfixUnaryExpressionSyntax postfix && postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+			expression = postfix.Operand;
+
+		return expression is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == rootName;
 	}
 
 	/// <summary>
