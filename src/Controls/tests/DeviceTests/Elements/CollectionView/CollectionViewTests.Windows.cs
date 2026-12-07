@@ -124,6 +124,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CollectionView2HiddenWrappedHeaderBecomesVisibleAfterReconnect()
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Header", BackgroundColor = Colors.Red, IsVisible = false };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = new[] { "item" },
+				Header = label
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var oldHandler = Assert.IsType<LabelHandler>(label.Handler);
+				var oldNative = oldHandler.PlatformView;
+				var oldRoot = Assert.IsType<WrapperView>(oldHandler.ContainerView);
+				await AssertEventually(() => oldRoot.Parent is SupplementaryViewHost);
+				var oldHost = (SupplementaryViewHost)oldRoot.Parent;
+				Assert.Equal(UI.Xaml.Visibility.Collapsed, oldHost.Visibility);
+
+				DependencyObject ancestor = oldHost;
+				while (ancestor is not null and not UI.Xaml.Controls.ContentControl)
+					ancestor = UI.Xaml.Media.VisualTreeHelper.GetParent(ancestor);
+				var headerControl = Assert.IsAssignableFrom<UI.Xaml.Controls.ContentControl>(ancestor);
+				Assert.Same(oldHost, headerControl.Content);
+
+				((IElementHandler)oldHandler).DisconnectHandler();
+				label.Handler = null;
+				handler.UpdateValue(nameof(StructuredItemsView.Header));
+
+				var newHandler = Assert.IsType<LabelHandler>(label.Handler);
+				var newNative = newHandler.PlatformView;
+				Assert.NotSame(oldNative, newNative);
+				var newRoot = (FrameworkElement)Assert.IsType<WrapperView>(newHandler.ContainerView);
+				// FrameworkElement.Parent stays null until WinUI realizes the new host, so check ownership directly.
+				var newHost = Assert.IsType<SupplementaryViewHost>(headerControl.Content);
+				Assert.Contains(newRoot, newHost.Children);
+				Assert.Equal(UI.Xaml.Visibility.Collapsed, newHost.Visibility);
+
+				label.IsVisible = true;
+				await AssertEventually(() => newHost.Visibility == UI.Xaml.Visibility.Visible &&
+					ReferenceEquals(newRoot.Parent, newHost) &&
+					newNative.IsLoaded && newNative.ActualHeight > 0);
+				// The host must follow the reconnected view, not the old collapsed one.
+				Assert.Equal(UI.Xaml.Visibility.Collapsed, oldNative.Visibility);
+			});
+		}
+
+		[Fact]
 		public async Task CollectionView2ImageRemainsHostedWhenAspectChanges()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

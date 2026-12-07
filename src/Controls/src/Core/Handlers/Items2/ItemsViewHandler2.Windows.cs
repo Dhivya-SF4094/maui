@@ -25,6 +25,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 sealed partial class SupplementaryViewHost : UI.Xaml.Controls.Grid
 {
+	WeakReference<FrameworkElement>? _visibilitySource;
+
+	// The handler can reconnect with a new platform view, so the host must follow the current one.
+	internal void BindVisibility(FrameworkElement platformView)
+	{
+		if (_visibilitySource is not null &&
+			_visibilitySource.TryGetTarget(out var current) &&
+			ReferenceEquals(current, platformView))
+		{
+			return;
+		}
+
+		_visibilitySource = new WeakReference<FrameworkElement>(platformView);
+		SetBinding(VisibilityProperty, new UI.Xaml.Data.Binding
+		{
+			Source = platformView,
+			Path = new PropertyPath(nameof(Visibility))
+		});
+	}
 }
 
 /// <summary>
@@ -101,22 +120,25 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return element;
 		}
 
-		if (element.Parent is SupplementaryViewHost existingHost)
-			return existingHost;
-
+		SupplementaryViewHost host;
 #pragma warning disable RS0030 // Supplementary hosts are populated once and reused during mapping.
-		// Parent may still be null when both content and template are mapped before the host is loaded.
-		if (previousHost is SupplementaryViewHost cachedHost && cachedHost.Children.Contains(element))
-			return cachedHost;
-
-		var host = new SupplementaryViewHost();
-		host.Children.Add(element);
-#pragma warning restore RS0030
-		host.SetBinding(UIElement.VisibilityProperty, new UI.Xaml.Data.Binding
+		if (element.Parent is SupplementaryViewHost existingHost)
 		{
-			Source = platformView,
-			Path = new PropertyPath(nameof(UIElement.Visibility))
-		});
+			host = existingHost;
+		}
+		// Parent may still be null when both content and template are mapped before the host is loaded.
+		else if (previousHost is SupplementaryViewHost cachedHost && cachedHost.Children.Contains(element))
+		{
+			host = cachedHost;
+		}
+		else
+		{
+			host = new SupplementaryViewHost();
+			host.Children.Add(element);
+		}
+#pragma warning restore RS0030
+
+		host.BindVisibility(platformView);
 		return host;
 	}
 
