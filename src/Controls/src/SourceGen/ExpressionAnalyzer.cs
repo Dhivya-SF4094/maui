@@ -19,10 +19,14 @@ internal readonly struct BindingHandler
 	/// <summary>The property name to subscribe to (e.g., "Name").</summary>
 	public string PropertyName { get; }
 
-	public BindingHandler(string parentExpression, string propertyName)
+	/// <summary>The null-safe expression used to get the parent object.</summary>
+	public string ParentGetterExpression { get; }
+
+	public BindingHandler(string parentExpression, string propertyName, string? parentGetterExpression = null)
 	{
 		ParentExpression = parentExpression;
 		PropertyName = propertyName;
+		ParentGetterExpression = parentGetterExpression ?? parentExpression;
 	}
 }
 
@@ -370,7 +374,7 @@ internal static class ExpressionAnalyzer
 					return true;
 
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
-				var dotIdx = afterSource.IndexOf('.');
+				var dotIdx = afterSource.IndexOfAny(new[] { '.', '?' });
 				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
 				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
 			}).ToList();
@@ -424,7 +428,7 @@ internal static class ExpressionAnalyzer
 		if (!handler.ParentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
 			return chain;
 
-		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Split('.'));
+		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Replace("?.", ".").Split('.'));
 		chain.Add(handler.PropertyName);
 		return chain;
 	}
@@ -523,6 +527,9 @@ internal static class ExpressionAnalyzer
 				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
 					continue;
 
+				if (identifier.Parent is MemberBindingExpressionSyntax)
+					continue;
+
 				// Skip if it's part of a global:: alias-qualified name
 				if (identifier.Parent is AliasQualifiedNameSyntax)
 					continue;
@@ -598,11 +605,33 @@ internal static class ExpressionAnalyzer
 			}
 		}
 
+		foreach (var conditionalAccess in root.DescendantNodes().OfType<ConditionalAccessExpressionSyntax>())
+		{
+			var chain = new List<(string Name, bool Conditional)>();
+			if (TryBuildConditionalPropertyChain(conditionalAccess, chain))
+			{
+				var parentPath = sourceParameterName;
+				var parentPaths = new List<string>();
+				foreach (var (name, conditional) in chain)
+				{
+					// Later unguarded accesses can still encounter null after an earlier ?.
+					var guards = parentPaths.Take(Math.Max(0, parentPaths.Count - 1))
+						.Select(path => $"(object){path} == null ? null : ");
+					var parentGetter = parentPaths.Count > 1
+						? string.Concat(guards) + $"(object){parentPath}"
+						: parentPath;
+					handlers.Add(new BindingHandler(parentPath, name, parentGetter));
+					parentPath += (conditional ? "?." : ".") + name;
+					parentPaths.Add(parentPath);
+				}
+			}
+		}
+
 		// Handle bare identifiers (e.g., just "Name") that are not part of a member access or alias qualifier
 		foreach (var identifier in identifiers)
 		{
 			// Skip if this identifier is part of a member access expression or global:: alias
-			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
+			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is MemberBindingExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
 				continue;
 
 			// Skip if this identifier is the method name in an invocation
@@ -675,8 +704,48 @@ internal static class ExpressionAnalyzer
 		{
 			chain.Insert(0, aliasQualified.ToString());
 		}
+		else if (current is MemberBindingExpressionSyntax)
+		{
+			chain.Clear();
+		}
 
 		return chain;
+	}
+
+	private static bool TryBuildConditionalPropertyChain(ExpressionSyntax expression, List<(string Name, bool Conditional)> chain)
+	{
+		switch (expression)
+		{
+			case IdentifierNameSyntax identifier when chain.Count == 0:
+				chain.Add((identifier.Identifier.Text, false));
+				return true;
+			case MemberBindingExpressionSyntax memberBinding when chain.Count > 0 && memberBinding.Name is IdentifierNameSyntax memberName:
+				chain.Add((memberName.Identifier.Text, true));
+				return true;
+			case MemberAccessExpressionSyntax memberAccess when memberAccess.Name is IdentifierNameSyntax accessName:
+				if (!TryBuildConditionalPropertyChain(memberAccess.Expression, chain))
+					return false;
+				chain.Add((accessName.Identifier.Text, false));
+				return true;
+			case ConditionalAccessExpressionSyntax conditionalAccess:
+				if (!TryBuildConditionalPropertyChain(conditionalAccess.Expression, chain))
+					return false;
+				if (conditionalAccess.WhenNotNull is InvocationExpressionSyntax invocation)
+				{
+					return invocation.Expression switch
+					{
+						MemberAccessExpressionSyntax method => TryBuildConditionalPropertyChain(method.Expression, chain),
+						MemberBindingExpressionSyntax => true,
+						_ => false,
+					};
+				}
+				return TryBuildConditionalPropertyChain(conditionalAccess.WhenNotNull, chain);
+			case ParenthesizedExpressionSyntax parenthesized
+				when !parenthesized.DescendantNodesAndSelf().OfType<ConditionalAccessExpressionSyntax>().Any():
+				return TryBuildConditionalPropertyChain(parenthesized.Expression, chain);
+			default:
+				return false;
+		}
 	}
 
 	/// <summary>

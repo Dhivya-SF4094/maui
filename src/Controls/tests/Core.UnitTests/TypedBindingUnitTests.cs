@@ -55,6 +55,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TypedBinding_NullPathKeepsIndependentSubscriptionsAndUnsubscribesOldParts()
+		{
+			var vm = new ComplexMockViewModel { Text = "fallback" };
+			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), null);
+			var getterCalls = 0;
+			var binding = new TypedBinding<ComplexMockViewModel, string>(
+				cvm =>
+				{
+					getterCalls++;
+					return (cvm.Model?.Model?.Text ?? cvm.Text, true);
+				},
+				null,
+				new[] {
+					new Tuple<Func<ComplexMockViewModel, object>, string>(cvm => cvm, "Model"),
+					new Tuple<Func<ComplexMockViewModel, object>, string>(cvm => cvm.Model, "Model"),
+					new Tuple<Func<ComplexMockViewModel, object>, string>(cvm => cvm.Model.Model, "Text"),
+					new Tuple<Func<ComplexMockViewModel, object>, string>(cvm => cvm, "Text")
+				})
+			{ Mode = BindingMode.OneWay };
+
+			var bindable = new MockBindable { BindingContext = vm };
+			bindable.SetBinding(property, binding);
+			Assert.Equal("fallback", bindable.GetValue(property));
+
+			vm.Text = "updated fallback";
+			Assert.Equal("updated fallback", bindable.GetValue(property));
+
+			var oldLeaf = new ComplexMockViewModel { Text = "old" };
+			vm.Model = new ComplexMockViewModel { Model = oldLeaf };
+			Assert.Equal("old", bindable.GetValue(property));
+			oldLeaf.Text = "changed";
+			Assert.Equal("changed", bindable.GetValue(property));
+
+			vm.Model = null;
+			Assert.Equal("updated fallback", bindable.GetValue(property));
+			var callsAfterRemoval = getterCalls;
+			oldLeaf.Text = "detached";
+			Assert.Equal(callsAfterRemoval, getterCalls);
+
+			var newLeaf = new ComplexMockViewModel { Text = "new" };
+			vm.Model = new ComplexMockViewModel { Model = newLeaf };
+			newLeaf.Text = "new changed";
+			Assert.Equal("new changed", bindable.GetValue(property));
+		}
+
+		[Fact]
 		public void InvalidCtor()
 		{
 			Assert.Throws<ArgumentNullException>(() => new TypedBinding<MockViewModel, string>((Func<MockViewModel, (string, bool)>)null, (mvm, s) => mvm.Text = s, null));

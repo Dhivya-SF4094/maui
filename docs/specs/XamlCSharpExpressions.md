@@ -140,6 +140,10 @@ parentheses yourself: `{$'{(IsVip ? Gold : Base):C2}'}`.
 ```
 
 The generator analyzes the expression and creates appropriate bindings or captured values for each part.
+For a null-conditional member path such as `Child?.Name`, the binding observes
+both `Child` and `Name` when their owners implement `INotifyPropertyChanged`.
+If an intermediate object changes or becomes null, subscriptions follow the
+current path; other binding dependencies continue to be observed.
 
 ## Expression Syntax
 

@@ -582,7 +582,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 						//clear out previous subscription
 						Listener.Unsubscribe();
-						Listener.Subscribe(value, handler);
+						if (value != null)
+							Listener.Subscribe(value, handler);
 					}
 				}
 			}
@@ -616,17 +617,23 @@ namespace Microsoft.Maui.Controls.Internals
 
 		void Subscribe(TSource sourceObject)
 		{
+			bool nullPart = false;
 			for (var i = 0; i < _handlers.Length; i++)
 			{
 				if (_handlers[i] == null)
 					continue;
-				var part = _handlers[i].PartGetter(sourceObject);
-				if (part == null)
-					break;
-				var inpc = part as INotifyPropertyChanged;
-				if (inpc == null)
-					continue;
-				_handlers[i].Part = (inpc);
+				object part;
+				try
+				{
+					part = _handlers[i].PartGetter(sourceObject);
+				}
+				catch (NullReferenceException) when (nullPart)
+				{
+					// Older handler getters may dereference a preceding null path component.
+					part = null;
+				}
+				nullPart |= part == null;
+				_handlers[i].Part = part as INotifyPropertyChanged;
 			}
 		}
 

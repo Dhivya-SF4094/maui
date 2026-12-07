@@ -556,6 +556,77 @@ public partial class ReadOnlyStructIntermediatePage : ContentPage
 	}
 
 	[Fact]
+	public void NullConditionalExpressions_TrackMemberPaths()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.ConditionalTrackingPage"
+             x:DataType="local:ConditionalTrackingViewModel">
+    <VerticalStackLayout>
+        <Label Text="{Child?.Name ?? '(none)'}" />
+        <Label Text="{Items?.Count > 0 ? 'has items' : 'empty'}" />
+        <Label Text="{Child?.Next?.Name ?? '(none)'}" />
+        <Label Text="{Value?.Next?.Name ?? '(none)'}" />
+        <Label Text="{Child?.Alias.ToUpper() ?? '(none)'}" />
+    </VerticalStackLayout>
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class Person
+{
+	public string Name { get; set; } = "";
+	public string Alias { get; set; } = "";
+	public Person? Next { get; set; }
+}
+
+public struct Holder
+{
+	public Person? Next { get; set; }
+}
+
+public class ConditionalTrackingViewModel : INotifyPropertyChanged
+{
+	public Person? Child { get; set; }
+	public ObservableCollection<string>? Items { get; set; }
+	public Holder? Value { get; set; }
+	public string Name { get; set; } = "";
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class ConditionalTrackingPage : ContentPage
+{
+	public ConditionalTrackingPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains("__source.Child?.Name", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source.Child, \"Name\")", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source.Items, \"Count\")", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source.Child, \"Alias\")", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => (object)__source.Child == null ? null : (object)__source.Child?.Next, \"Name\")", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => (object)__source.Value == null ? null : (object)__source.Value?.Next, \"Name\")", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("?.__source.Name", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void NullConditionalAccess_OnTwoWayProperty_IsSettable()
 	{
 		// Null-conditional access (?.) IS settable in C# 14+ (guaranteed on .NET 10+)
