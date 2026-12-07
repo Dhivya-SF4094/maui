@@ -913,7 +913,7 @@ static class SetPropertyHelpers
 			return false;
 
 		XDataTypeResolver.TryGetXDataType(parentElement, context, out var dataTypeSymbol);
-		if (TryGetNamedRootBindingExpression(valueNode, expression.Code, dataTypeSymbol, context.Compilation, out var rootExpression))
+		if (TryGetNamedRootBindingExpression(valueNode, expression.Code, dataTypeSymbol, context.RootType, context.Compilation, out var rootExpression))
 		{
 			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, rootExpression, context.RootType, context, vn, useRootSource: true);
 			return true;
@@ -1018,7 +1018,7 @@ static class SetPropertyHelpers
 		}
 	}
 
-	internal static bool TryGetNamedRootBindingExpression(INode node, string expression, ITypeSymbol? dataType, Compilation compilation, out string rootExpression)
+	internal static bool TryGetNamedRootBindingExpression(INode node, string expression, ITypeSymbol? dataType, ITypeSymbol? rootType, Compilation compilation, out string rootExpression)
 	{
 		rootExpression = expression;
 		var rootNode = node;
@@ -1049,12 +1049,33 @@ static class SetPropertyHelpers
 		while (member.Expression is MemberAccessExpressionSyntax nested)
 			member = nested;
 		if (member.Expression is not IdentifierNameSyntax identifier
-			|| identifier.Identifier.ValueText != rootName.Trim()
-			|| (dataType is not null && MemberResolver.HasMember(dataType, identifier.Identifier.ValueText, includeMethods: false, compilation)))
+			|| identifier.Identifier.ValueText != rootName.Trim())
+			return false;
+
+		// Rewriting Root.BindingContext.X to BindingContext.X would be treated as the x:DataType
+		// shorthand and lose the Root receiver; keep the existing local-expression behavior.
+		if (member.Name.Identifier.ValueText == "BindingContext")
+			return false;
+
+		// When x:DataType is the page itself (BindingContext = this), the member found on the data type
+		// is the generated root field, so it is not a conflicting BindingContext member.
+		if (dataType is not null
+			&& !IsSameOrDerivedFrom(dataType, rootType)
+			&& MemberResolver.HasMember(dataType, identifier.Identifier.ValueText, includeMethods: false, compilation))
 			return false;
 
 		rootExpression = expression.Remove(identifier.SpanStart, member.Name.SpanStart - identifier.SpanStart);
 		return true;
+	}
+
+	static bool IsSameOrDerivedFrom(ITypeSymbol type, ITypeSymbol? baseType)
+	{
+		if (baseType is null)
+			return false;
+		for (var current = type; current is not null; current = current.BaseType)
+			if (SymbolEqualityComparer.Default.Equals(current, baseType))
+				return true;
+		return false;
 	}
 
 	/// <summary>

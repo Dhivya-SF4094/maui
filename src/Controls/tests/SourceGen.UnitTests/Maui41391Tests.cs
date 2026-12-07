@@ -10,6 +10,7 @@ public class Maui41391Tests : SourceGenXamlInitializeComponentTestBase
 	[Theory]
 	[InlineData("")]
 	[InlineData("x:DataType=\"local:ViewModel\"")]
+	[InlineData("x:DataType=\"local:NamedRootPage\"")]
 	public void NamedRootExpressionsUseRootSource(string dataType)
 	{
 		var xaml =
@@ -48,5 +49,43 @@ public partial class NamedRootPage : ContentPage
 		Assert.Contains("!__source.ShowDetails", generated, StringComparison.Ordinal);
 		Assert.Contains("new(static __source => __source, \"ShowDetails\")", generated, StringComparison.Ordinal);
 		Assert.Contains("Source = this", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("x:DataType=\"local:ViewModel\"")]
+	public void NamedRootBindingContextPathKeepsRootReceiver(string dataType)
+	{
+		var xaml =
+$$"""
+<local:ViewModelPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.NamedRootPage"
+             x:Name="Root" {{dataType}}>
+    <Label Text="{Root.BindingContext.Message}" />
+</local:ViewModelPage>
+""";
+		const string code =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+namespace TestApp;
+public class ViewModel { public string Message { get; set; } = ""; }
+public class ViewModelPage : ContentPage
+{
+	public new ViewModel BindingContext => (ViewModel)base.BindingContext;
+}
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class NamedRootPage : ViewModelPage
+{
+	public NamedRootPage() => InitializeComponent();
+}
+""";
+		var (result, generated) = RunGenerator(xaml, code);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.Contains("Root.BindingContext.Message", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("Source = this", generated, StringComparison.Ordinal);
 	}
 }

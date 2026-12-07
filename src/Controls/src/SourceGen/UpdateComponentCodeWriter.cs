@@ -2817,7 +2817,7 @@ static class UpdateComponentCodeWriter
 		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
 		expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 		expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-		var useRootSource = SetPropertyHelpers.TryGetNamedRootBindingExpression(markupNode, expressionCode, dataTypeSymbol, compilation, out var rootExpression);
+		var useRootSource = SetPropertyHelpers.TryGetNamedRootBindingExpression(markupNode, expressionCode, dataTypeSymbol, rootType, compilation, out var rootExpression);
 		if (useRootSource)
 		{
 			expressionCode = rootExpression;
