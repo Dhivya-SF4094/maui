@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui41391"
+             x:Name="Root"
+             x:DataType="local:Maui41391ViewModel">
+    <VerticalStackLayout>
+        <Label x:Name="shown" IsVisible="{Root.ShowDetails}" />
+        <Label x:Name="hidden" IsVisible="{!Root.ShowDetails}" />
+        <Label x:Name="viewModelLabel" Text="{Message}" />
+    </VerticalStackLayout>
+</ContentPage>

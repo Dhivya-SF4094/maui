@@ -57,6 +57,60 @@ public partial class TestPage : ContentPage
 """;
 
 	[Fact]
+	public void NamedRootExpressionChangeUsesRootSource()
+	{
+		const string xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="TestApp.TestPage" x:Name="Root">
+    <Label IsVisible="__VALUE__" />
+</ContentPage>
+""";
+		const string code =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+namespace TestApp;
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public bool ShowDetails { get; set; }
+	public TestPage() => InitializeComponent();
+}
+""";
+		RunGenerator(xaml.Replace("__VALUE__", "True", StringComparison.Ordinal), code, enableIncrementalHotReload: true);
+		var (result, _) = RunGenerator(xaml.Replace("__VALUE__", "{!Root.ShowDetails}", StringComparison.Ordinal), code, enableIncrementalHotReload: true);
+		var update = GetUCSource(result);
+
+		Assert.NotNull(update);
+		Assert.Contains("TypedBinding<global::TestApp.TestPage, object>", update, StringComparison.Ordinal);
+		Assert.Contains("!__source.ShowDetails", update, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source, \"ShowDetails\")", update, StringComparison.Ordinal);
+		Assert.Contains("Source = this", update, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ReusingRootNameForChildDoesNotAssignIncompatibleField()
+	{
+		const string xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="TestApp.TestPage" __ROOT_NAME__>
+    <Label __LABEL_NAME__ />
+</ContentPage>
+""";
+		var first = xaml.Replace("__ROOT_NAME__", "x:Name=\"Root\"", StringComparison.Ordinal).Replace("__LABEL_NAME__", "", StringComparison.Ordinal);
+		var second = xaml.Replace("__ROOT_NAME__", "", StringComparison.Ordinal).Replace("__LABEL_NAME__", "x:Name=\"Root\"", StringComparison.Ordinal);
+		RunGenerator(first, ViewModelCode, enableIncrementalHotReload: true);
+		var (result, generated) = RunGenerator(second, ViewModelCode, enableIncrementalHotReload: true);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.DoesNotContain("this.Root =", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void CSharpExpression_IC_EmitsRegistration()
 	{
 		var xaml =

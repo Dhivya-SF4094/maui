@@ -523,7 +523,7 @@ static class CodeBehindCodeWriter
 			return false;
 		}
 
-		namedFields = GetNamedFields(root, nsmgr, compilation, xmlnsCache, typeCache, cancellationToken, reportDiagnostic);
+		namedFields = GetNamedFields(root, nsmgr, compilation, xmlnsCache, typeCache, cancellationToken, reportDiagnostic, rootClrNamespace!, rootType!);
 		var typeArguments = GetAttributeValue(root, "TypeArguments", XamlParser.X2006Uri, XamlParser.X2009Uri);
 		baseType = new XmlType(root.NamespaceURI, root.LocalName, typeArguments != null ? TypeArgumentsParser.ParseExpression(typeArguments, nsmgr, null) : null).GetTypeSymbol(reportDiagnostic, compilation, xmlnsCache, typeCache);
 
@@ -628,7 +628,7 @@ static class CodeBehindCodeWriter
 		!string.IsNullOrWhiteSpace(name)
 		&& (SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None);
 
-	static IEnumerable<(string name, string type, string accessModifier, XmlType xmlType, string xamlName)> GetNamedFields(XmlNode root, XmlNamespaceManager nsmgr, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, CancellationToken cancellationToken, Action<Diagnostic>? reportDiagnostic)
+	static IEnumerable<(string name, string type, string accessModifier, XmlType xmlType, string xamlName)> GetNamedFields(XmlNode root, XmlNamespaceManager nsmgr, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, CancellationToken cancellationToken, Action<Diagnostic>? reportDiagnostic, string rootClrNamespace, string rootType)
 	{
 		var xPrefix = nsmgr.LookupPrefix(XamlParser.X2006Uri) ?? nsmgr.LookupPrefix(XamlParser.X2009Uri);
 		if (xPrefix == null)
@@ -658,8 +658,10 @@ static class CodeBehindCodeWriter
 			if (!accessModifiers.Contains(accessModifier)) //quick validation
 				accessModifier = "private";
 
+			var elementType = xmlType.GetTypeSymbol(reportDiagnostic, compilation, xmlnsCache, typeCache)?.ToFQDisplayString() ?? "";
+			var fieldType = node == root ? $"global::{rootClrNamespace}.{rootType}" : elementType;
 			// Fields use trimmed identifiers, but runtime namescope lookups must preserve the XAML name.
-			yield return (xamlName.Trim(), xmlType.GetTypeSymbol(reportDiagnostic, compilation, xmlnsCache, typeCache)?.ToFQDisplayString() ?? "", accessModifier, xmlType, xamlName);
+			yield return (xamlName.Trim(), fieldType, accessModifier, xmlType, xamlName);
 		}
 	}
 

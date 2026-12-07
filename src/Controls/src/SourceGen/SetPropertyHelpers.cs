@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.SourceGen;
@@ -911,8 +912,14 @@ static class SetPropertyHelpers
 		if (parentElement == null)
 			return false;
 
-		// Try to get x:DataType from the element tree
-		if (!XDataTypeResolver.TryGetXDataType(parentElement, context, out var dataTypeSymbol) || dataTypeSymbol == null)
+		XDataTypeResolver.TryGetXDataType(parentElement, context, out var dataTypeSymbol);
+		if (TryGetNamedRootBindingExpression(valueNode, expression.Code, dataTypeSymbol, context.Compilation, out var rootExpression))
+		{
+			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, rootExpression, context.RootType, context, vn, useRootSource: true);
+			return true;
+		}
+
+		if (dataTypeSymbol == null)
 		{
 			// No x:DataType - expression is a local 'this' reference, let SetValue handle it
 			return false;
@@ -1011,11 +1018,50 @@ static class SetPropertyHelpers
 		}
 	}
 
+	internal static bool TryGetNamedRootBindingExpression(INode node, string expression, ITypeSymbol? dataType, Compilation compilation, out string rootExpression)
+	{
+		rootExpression = expression;
+		var rootNode = node;
+		while (rootNode.Parent is not null)
+			rootNode = rootNode.Parent;
+
+		if (rootNode is not RootNode root
+			|| !root.Properties.TryGetValue(XmlName.xName, out var nameNode)
+			|| nameNode is not ValueNode { Value: string rootName })
+			return false;
+
+		var syntax = SyntaxFactory.ParseExpression(expression);
+		if (syntax.ContainsDiagnostics)
+			return false;
+		ExpressionSyntax current = syntax;
+		while (true)
+		{
+			if (current is ParenthesizedExpressionSyntax parenthesized)
+				current = parenthesized.Expression;
+			else if (current is PrefixUnaryExpressionSyntax unary && unary.IsKind(SyntaxKind.LogicalNotExpression))
+				current = unary.Operand;
+			else
+				break;
+		}
+
+		if (current is not MemberAccessExpressionSyntax member)
+			return false;
+		while (member.Expression is MemberAccessExpressionSyntax nested)
+			member = nested;
+		if (member.Expression is not IdentifierNameSyntax identifier
+			|| identifier.Identifier.ValueText != rootName.Trim()
+			|| (dataType is not null && MemberResolver.HasMember(dataType, identifier.Identifier.ValueText, includeMethods: false, compilation)))
+			return false;
+
+		rootExpression = expression.Remove(identifier.SpanStart, member.Name.SpanStart - identifier.SpanStart);
+		return true;
+	}
+
 	/// <summary>
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// Overload for UC: accepts string accessors instead of IC's ILocalValue/IFieldSymbol.
 	/// </summary>
-	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation)
+	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation, bool useRootSource = false)
 	{
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
@@ -1062,7 +1108,7 @@ static class SetPropertyHelpers
 
 		if (handlers.Count == 0)
 		{
-			writer.WriteLine($"null));");
+			writer.WriteLine(useRootSource ? "null) { Source = this });" : "null));");
 		}
 		else
 		{
@@ -1075,7 +1121,7 @@ static class SetPropertyHelpers
 				writer.WriteLine($"new(static __source => {handler.ParentExpression}, \"{handler.PropertyName}\"){comma}");
 			}
 			writer.Indent--;
-			writer.WriteLine($"}}));");
+			writer.WriteLine(useRootSource ? "}) { Source = this });" : "}));");
 		}
 		writer.Indent -= 2;
 
@@ -1089,7 +1135,7 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// </summary>
-	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode)
+	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode, bool useRootSource = false)
 	{
 		var bpName = bpFieldSymbol != null
 			? bpFieldSymbol.ToFQDisplayString()
@@ -1170,7 +1216,7 @@ static class SetPropertyHelpers
 			// Generate handlers array
 			if (handlers.Count == 0)
 			{
-				writer.WriteLine($"null));");
+				writer.WriteLine(useRootSource ? "null) { Source = this });" : "null));");
 			}
 			else
 			{
@@ -1184,7 +1230,7 @@ static class SetPropertyHelpers
 					writer.WriteLine($"new(static __source => {handler.ParentExpression}, \"{handler.PropertyName}\"){comma}");
 				}
 				writer.Indent--;
-				writer.WriteLine($"}}));");
+				writer.WriteLine(useRootSource ? "}) { Source = this });" : "}));");
 			}
 			writer.Indent -= 2;
 		}

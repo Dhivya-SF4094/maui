@@ -59,11 +59,11 @@ class SetFieldsForXNamesVisitor : IXamlNodeVisitor
 			var targetFramework = Context.ProjectItem.TargetFramework ?? string.Empty;
 			var stateKey = Context.ProjectItem.HotReloadStateKey;
 			var accumulatedFields = XamlHotReloadState.GetAccumulatedCodeBehindFields(assemblyName, targetFramework, stateKey, Context.ProjectItem.HotReloadSessionToken);
-			if (accumulatedFields != null && accumulatedFields.TryGetValue(fieldName, out var accumulatedField))
+			if (accumulatedFields != null && accumulatedFields.ContainsKey(fieldName))
 			{
 				var currentType = Context.Variables[parentElement].Type;
-				if (!accumulatedField.XmlType.TryResolveTypeSymbol(Context.ReportDiagnostic, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out var preservedType)
-					|| preservedType is null
+				var preservedType = Context.RootType.GetMembers(fieldName).OfType<IFieldSymbol>().FirstOrDefault()?.Type;
+				if (preservedType is null
 					|| !IsAssignableToField(currentType, preservedType, Context.Compilation))
 					return;
 			}

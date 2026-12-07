@@ -70,6 +70,12 @@ If the expression cannot be converted to a binding, the generator checks for ins
 
 The value is captured once at initialization time.
 
+For a named XAML root, a simple property path such as `{Root.ShowDetails}` or
+its negation `{!Root.ShowDetails}` on a bindable target binds to the root instance
+and updates when that property raises `PropertyChanged`, provided the root name
+does not conflict with a BindingContext member. Other page-local expressions
+retain the one-time evaluation behavior.
+
 **4. Static Invocation**
 
 If no instance member matches, the generator checks for static methods and properties. Global usings are respected:

@@ -296,9 +296,8 @@ static class UpdateComponentCodeWriter
 			if (!unregister && nameDiff.Kind == PropertyDiffKind.Set && !string.IsNullOrEmpty(nameDiff.NewValue))
 			{
 				var newName = nameDiff.NewValue!;
-				if (existingNamedFields?.TryGetValue(newName, out var fieldXmlType) == true
-					&& fieldXmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var fieldType)
-					&& fieldType is not null
+				if (existingNamedFields?.ContainsKey(newName) == true
+					&& rootType.GetMembers(newName).OfType<IFieldSymbol>().FirstOrDefault()?.Type is { } fieldType
 					&& IsAssignableTo(nodeType, fieldType, compilation))
 				{
 					codeWriter.WriteLine($"this.{GeneratorHelpers.EscapeIdentifier(newName)} = ({fieldType.ToFQDisplayString()}){targetVar};");
@@ -862,7 +861,7 @@ static class UpdateComponentCodeWriter
 		var fqName = childType.ToFQDisplayString();
 		codeWriter.WriteLine($"var {childVar} = new {fqName}();");
 
-		EmitNewElementNameScope(codeWriter, newElement, childVar, childType, rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
+		EmitNewElementNameScope(codeWriter, newElement, childVar, childType, rootType, existingNamedFields, compilation);
 
 		// Set properties on the new child
 		EmitNewElementProperties(codeWriter, newElement, childVar, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
@@ -920,7 +919,7 @@ static class UpdateComponentCodeWriter
 		// Create instance
 		codeWriter.WriteLine($"var {varName} = new {fqName}();");
 
-		EmitNewElementNameScope(codeWriter, element, varName, typeSymbol, rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
+		EmitNewElementNameScope(codeWriter, element, varName, typeSymbol, rootType, existingNamedFields, compilation);
 
 		// Set properties
 		EmitNewElementProperties(codeWriter, element, varName, typeSymbol, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
@@ -948,9 +947,7 @@ static class UpdateComponentCodeWriter
 		INamedTypeSymbol typeSymbol,
 		INamedTypeSymbol rootType,
 		Dictionary<string, XmlType>? existingNamedFields,
-		Compilation compilation,
-		AssemblyAttributes xmlnsCache,
-		IDictionary<XmlType, INamedTypeSymbol> typeCache)
+		Compilation compilation)
 	{
 		var isElement = InheritsFrom(typeSymbol, "global::Microsoft.Maui.Controls.Element");
 		if (InheritsFrom(rootType, "global::Microsoft.Maui.Controls.BindableObject"))
@@ -988,9 +985,8 @@ static class UpdateComponentCodeWriter
 		if (element.Properties.TryGetValue(XmlName.xName, out var fieldNameNode)
 			&& fieldNameNode is ValueNode { Value: string fieldName })
 		{
-			if (existingNamedFields?.TryGetValue(fieldName, out var existingFieldXmlType) == true
-				&& existingFieldXmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var existingFieldType)
-				&& existingFieldType is not null
+			if (existingNamedFields?.ContainsKey(fieldName) == true
+				&& rootType.GetMembers(fieldName).OfType<IFieldSymbol>().FirstOrDefault()?.Type is { } existingFieldType
 				&& IsAssignableTo(typeSymbol, existingFieldType, compilation))
 			{
 				codeWriter.WriteLine($"this.{GeneratorHelpers.EscapeIdentifier(fieldName)} = {varName};");
@@ -1371,7 +1367,7 @@ static class UpdateComponentCodeWriter
 					var childIdx = addedCounter++;
 					var childVar = $"__na_{childIdx}";
 					codeWriter.WriteLine($"var {childVar} = new {childType.ToFQDisplayString()}();");
-					EmitNewElementNameScope(codeWriter, childElement, childVar, childType, rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
+					EmitNewElementNameScope(codeWriter, childElement, childVar, childType, rootType, existingNamedFields, compilation);
 					EmitNewElementProperties(codeWriter, childElement, childVar, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 					if (!EmitNewElementChildren(codeWriter, childElement, childVar, childNodeId, newIds, existingNamedFields, ref addedCounter, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 						return false;
@@ -1796,9 +1792,9 @@ static class UpdateComponentCodeWriter
 					var accessor = $"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetComponent(this, \"{EscapeString(pair.Value)}\")";
 					if (InheritsFrom(rootType, "global::Microsoft.Maui.Controls.BindableObject"))
 						accessor = $"global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(this)?.FindByName(\"{EscapeString(name)}\") ?? {accessor}";
-					else if (existingNamedFields?.TryGetValue(name, out var fieldXmlType) == true
-						&& fieldXmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var fieldType)
-						&& fieldType != null && IsAssignableTo(namedType, fieldType, compilation))
+					else if (existingNamedFields?.ContainsKey(name) == true
+						&& rootType.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault()?.Type is { } fieldType
+						&& IsAssignableTo(namedType, fieldType, compilation))
 						accessor = $"this.{GeneratorHelpers.EscapeIdentifier(name)}";
 					outerNames[name] = pair.Value.Length == 0 ? new DirectValue(rootType, "this")
 						: new DirectValue(namedType, $"(({namedType.ToFQDisplayString()})({accessor})!)");
@@ -1863,7 +1859,7 @@ static class UpdateComponentCodeWriter
 						&& GetEnclosingResourceNameScope(element) == GetEnclosingResourceNameScope(dictionary)
 						&& entry.Value.Type is INamedTypeSymbol namedType)
 						EmitNewElementNameScope(codeWriter, element, entry.Value.ValueAccessor, namedType,
-							rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
+							rootType, existingNamedFields, compilation);
 				}
 				// Resolve reference-dependent properties only after all eager additions have live names.
 				codeWriter.WriteLine("void __InitializeResource()");
@@ -2817,16 +2813,21 @@ static class UpdateComponentCodeWriter
 		if (!TryResolveBindablePropertyFieldFqn(ownerType, propName, out var bpName))
 			return false;
 
-		// Resolve x:DataType using shared resolver
-		if (!TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol) || dataTypeSymbol == null)
-			return false;
-
+		TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol);
 		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
 		expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 		expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
+		var useRootSource = SetPropertyHelpers.TryGetNamedRootBindingExpression(markupNode, expressionCode, dataTypeSymbol, compilation, out var rootExpression);
+		if (useRootSource)
+		{
+			expressionCode = rootExpression;
+			dataTypeSymbol = rootType;
+		}
+		if (dataTypeSymbol == null)
+			return false;
 		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
 
-		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expressionCode, dataTypeSymbol, rootType, compilation);
+		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expressionCode, dataTypeSymbol, rootType, compilation, useRootSource);
 		return true;
 	}
 
