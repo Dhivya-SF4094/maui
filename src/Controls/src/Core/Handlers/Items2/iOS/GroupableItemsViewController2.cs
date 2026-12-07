@@ -87,7 +87,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// requests have a 2-part index path and must not be resolved as group headers/footers.
 			if (!_isGrouped)
 			{
-				return base.GetViewForSupplementaryElement(collectionView, elementKind, indexPath);
+				var structuredView = base.GetViewForSupplementaryElement(collectionView, elementKind, indexPath);
+				if (structuredView is not null)
+				{
+					return structuredView;
+				}
+
+				// While IsGrouped changes to false, UIKit can still query the outgoing grouped layout before
+				// the native layout is replaced. UIKit requires a non-null view, so return an empty placeholder.
+				return DequeueEmptySupplementaryView(collectionView, elementKind, indexPath);
 			}
 
 			// If the IndexPath is less than 2, it's a header or footer for a section not a group
@@ -117,6 +125,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					TemplatedCell2.ScrollDirection = ScrollDirection;
 					UpdateTemplatedSupplementaryView(TemplatedCell2, elementKind, indexPath);
 					break;
+			}
+
+			return view;
+		}
+
+		UICollectionReusableView DequeueEmptySupplementaryView(UICollectionView collectionView, NSString elementKind, NSIndexPath indexPath)
+		{
+			var view = collectionView.DequeueReusableSupplementaryView(elementKind, DetermineViewReuseId((DataTemplate)null), indexPath) as UICollectionReusableView;
+
+			if (view is DefaultCell2 defaultCell)
+			{
+				defaultCell.Label.Text = null;
 			}
 
 			return view;
