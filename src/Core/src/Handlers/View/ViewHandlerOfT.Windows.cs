@@ -3,12 +3,13 @@ using System;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Handlers
 {
 	public abstract partial class ViewHandler<TVirtualView, TPlatformView> : IPlatformViewHandler
 	{
+		WeakReference<ContentControl>? _contentControlParent;
+
 		public override void PlatformArrange(Rect rect) =>
 			this.PlatformArrangeHandler(rect);
 
@@ -29,10 +30,15 @@ namespace Microsoft.Maui.Handlers
 #pragma warning restore RS0030 // Do not use banned APIs
 
 			var oldIndex = oldParentChildren?.IndexOf(PlatformView);
+			var oldContentControl = GetContentControlParent(PlatformView);
 
 			if (oldIndex is int oldIdx && oldIdx >= 0)
 			{
 				oldParentChildren?.RemoveAt(oldIdx);
+			}
+			else if (oldContentControl is not null)
+			{
+				oldContentControl.Content = null;
 			}
 
 			ContainerView ??= new WrapperView();
@@ -41,22 +47,14 @@ namespace Microsoft.Maui.Handlers
 				(WrapperView)ContainerView,
 				UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(PlatformView));
 
-			if (VirtualView is { } view && HasMauiTransform(view))
+			MoveContainerTransforms(PlatformView, ContainerView);
+
+			if (oldContentControl is not null)
 			{
-				if (IsMauiRenderTransform(PlatformView, view))
-				{
-					PlatformView.RenderTransform = null;
-				}
-
-				if (IsMauiProjection(PlatformView.Projection, view))
-				{
-					PlatformView.Projection = null;
-				}
-
-				UpdateValue(nameof(IView.TranslationX));
+				SwapContentLayout(PlatformView, ContainerView);
+				oldContentControl.Content = ContainerView;
 			}
-
-			if (oldIndex is int idx && idx >= 0)
+			else if (oldIndex is int idx && idx >= 0)
 			{
 				oldParentChildren?.Insert(idx, ContainerView);
 			}
@@ -68,26 +66,17 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void RemoveContainer()
 		{
-			var containerView = ContainerView;
-			var virtualView = VirtualView;
-			var platformProjection = PlatformView?.Projection;
-			bool reapplyMauiTransform =
-				PlatformView is not null &&
-				containerView is not null &&
-				virtualView is not null &&
-				HasMauiTransform(virtualView) &&
-				(IsMauiRenderTransform(containerView, virtualView) || IsMauiProjection(containerView.Projection, virtualView));
+			if (PlatformView is not null && ContainerView is not null)
+			{
+				MoveContainerTransforms(ContainerView, PlatformView);
+			}
 
-			if (PlatformView is null || ContainerView is null || PlatformView.Parent != ContainerView)
+			if (PlatformView is null || ContainerView is null ||
+				(PlatformView.Parent != ContainerView &&
+				(ContainerView is not WrapperView wrapper || !wrapper.CachedChildren.Contains(PlatformView))))
 			{
 				CleanupContainerView(ContainerView);
 				ContainerView = null;
-				if (reapplyMauiTransform)
-				{
-					UpdateValue(nameof(IView.TranslationX));
-					RestoreNativeProjection();
-				}
-
 				return;
 			}
 
@@ -98,21 +87,26 @@ namespace Microsoft.Maui.Handlers
 #pragma warning restore RS0030 // Do not use banned APIs
 
 			var oldIndex = oldParentChildren?.IndexOf(ContainerView);
+			var oldContentControl = GetContentControlParent(ContainerView);
+
 			if (oldIndex is int oldIdx && oldIdx >= 0)
 			{
 				oldParentChildren?.RemoveAt(oldIdx);
+			}
+			else if (oldContentControl is not null)
+			{
+				oldContentControl.Content = null;
+				SwapContentLayout(ContainerView, PlatformView);
 			}
 
 			CleanupContainerView(ContainerView);
 			ContainerView = null;
 
-			if (reapplyMauiTransform)
+			if (oldContentControl is not null)
 			{
-				UpdateValue(nameof(IView.TranslationX));
-				RestoreNativeProjection();
+				oldContentControl.Content = PlatformView;
 			}
-
-			if (oldIndex is int idx && idx >= 0)
+			else if (oldIndex is int idx && idx >= 0)
 			{
 				oldParentChildren?.Insert(idx, PlatformView);
 			}
@@ -129,88 +123,52 @@ namespace Microsoft.Maui.Handlers
 					wrapperView.Dispose();
 				}
 			}
-
-			void RestoreNativeProjection()
-			{
-				if (PlatformView is not null && virtualView is not null && platformProjection is not null &&
-					Math.Abs(virtualView.RotationX) == 0 && Math.Abs(virtualView.RotationY) == 0)
-				{
-					PlatformView.Projection = platformProjection;
-				}
-			}
 		}
 
-		static bool HasMauiTransform(IView view) =>
-			view.TranslationX != 0 || view.TranslationY != 0 ||
-			view.Rotation % 360 != 0 || Math.Abs(view.RotationX) != 0 || Math.Abs(view.RotationY) != 0 ||
-			view.Scale * view.ScaleX != 1 || view.Scale * view.ScaleY != 1;
-
-		static bool IsMauiRenderTransform(FrameworkElement platformView, IView view)
+		ContentControl? GetContentControlParent(FrameworkElement child)
 		{
-			if (platformView.RenderTransformOrigin.X != view.AnchorX ||
-				platformView.RenderTransformOrigin.Y != view.AnchorY)
+			var parent = child.Parent as ContentControl;
+			if (parent is null)
+				_contentControlParent?.TryGetTarget(out parent);
+
+			if (parent is null || !ReferenceEquals(parent.Content, child))
+				return null;
+
+			// ContentControl reparents its content during layout, so Parent can temporarily be null.
+			if (_contentControlParent is null)
+				_contentControlParent = new(parent);
+			else
+				_contentControlParent.SetTarget(parent);
+
+			return parent;
+		}
+
+		// A ContentControl lays out its content using the content's own margin and alignment, so they belong to the hosted root.
+		static void SwapContentLayout(FrameworkElement oldRoot, FrameworkElement newRoot)
+		{
+			(oldRoot.Margin, newRoot.Margin) = (newRoot.Margin, oldRoot.Margin);
+			(oldRoot.HorizontalAlignment, newRoot.HorizontalAlignment) = (newRoot.HorizontalAlignment, oldRoot.HorizontalAlignment);
+			(oldRoot.VerticalAlignment, newRoot.VerticalAlignment) = (newRoot.VerticalAlignment, oldRoot.VerticalAlignment);
+		}
+
+		void MoveContainerTransforms(FrameworkElement source, FrameworkElement destination)
+		{
+			if (base.VirtualView is not { } view ||
+				(view.TranslationX == 0 && view.TranslationY == 0 &&
+				view.Rotation % 360 == 0 && view.RotationX % 360 == 0 && view.RotationY % 360 == 0 &&
+				view.Scale * view.ScaleX == 1 && view.Scale * view.ScaleY == 1))
 			{
-				return false;
+				return;
 			}
 
-			GeneralTransform expectedTransform;
+			destination.RenderTransform = source.RenderTransform;
+			destination.RenderTransformOrigin = source.RenderTransformOrigin;
+			source.RenderTransform = null;
 			if (Math.Abs(view.RotationX) != 0 || Math.Abs(view.RotationY) != 0)
 			{
-				expectedTransform = new ScaleTransform
-				{
-					ScaleX = view.Scale * view.ScaleX,
-					ScaleY = view.Scale * view.ScaleY
-				};
+				destination.Projection = source.Projection;
+				source.Projection = null;
 			}
-			else
-			{
-				expectedTransform = new CompositeTransform
-				{
-					Rotation = view.Rotation,
-					ScaleX = view.Scale * view.ScaleX,
-					ScaleY = view.Scale * view.ScaleY,
-					TranslateX = view.TranslationX,
-					TranslateY = view.TranslationY
-				};
-			}
-
-			return AreEquivalentTransforms(platformView.RenderTransform, expectedTransform);
-		}
-
-		static bool AreEquivalentTransforms(GeneralTransform? actualTransform, GeneralTransform expectedTransform)
-		{
-			if (actualTransform is null)
-			{
-				return false;
-			}
-
-			var origin = new global::Windows.Foundation.Point(0, 0);
-			var xAxis = new global::Windows.Foundation.Point(1, 0);
-			var yAxis = new global::Windows.Foundation.Point(0, 1);
-			return AreClose(actualTransform.TransformPoint(origin), expectedTransform.TransformPoint(origin)) &&
-				AreClose(actualTransform.TransformPoint(xAxis), expectedTransform.TransformPoint(xAxis)) &&
-				AreClose(actualTransform.TransformPoint(yAxis), expectedTransform.TransformPoint(yAxis));
-
-			static bool AreClose(global::Windows.Foundation.Point actual, global::Windows.Foundation.Point expected) =>
-				Math.Abs(actual.X - expected.X) < 0.001 &&
-				Math.Abs(actual.Y - expected.Y) < 0.001;
-		}
-
-		static bool IsMauiProjection(Projection? projection, IView view)
-		{
-			if (Math.Abs(view.RotationX) == 0 && Math.Abs(view.RotationY) == 0)
-			{
-				return projection is null;
-			}
-
-			return projection is PlaneProjection planeProjection &&
-				planeProjection.CenterOfRotationX == view.AnchorX &&
-				planeProjection.CenterOfRotationY == view.AnchorY &&
-				planeProjection.GlobalOffsetX == view.TranslationX &&
-				planeProjection.GlobalOffsetY == view.TranslationY &&
-				planeProjection.RotationX == -view.RotationX &&
-				planeProjection.RotationY == -view.RotationY &&
-				planeProjection.RotationZ == -view.Rotation;
 		}
 	}
 }

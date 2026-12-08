@@ -5,7 +5,6 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
@@ -23,165 +22,6 @@ using WRect = Windows.Foundation.Rect;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
-
-sealed partial class SupplementaryViewHost : UI.Xaml.Controls.Grid
-{
-	readonly PropertyChangedEventHandler _viewPropertyChanged;
-	readonly EventHandler _viewHandlerChanged;
-	WeakNotifyPropertyChangedProxy? _viewPropertyChangedProxy;
-	WeakHandlerChangedProxy? _viewHandlerChangedProxy;
-	bool _rehostQueued;
-
-	public SupplementaryViewHost()
-	{
-		_viewPropertyChanged = OnViewPropertyChanged;
-		_viewHandlerChanged = OnViewHandlerChanged;
-	}
-
-	// Follow the MAUI view rather than a platform view: reconnecting the same handler swaps its
-	// platform view inside the existing wrapper without remapping the header, footer or empty view.
-	// The host is the element positioned by the ContentControl, so it must also follow layout changes
-	// that handlers (for example Picker) otherwise apply only to their platform view.
-	internal void TrackView(View view)
-	{
-		if (_viewPropertyChangedProxy is null ||
-			!_viewPropertyChangedProxy.TryGetSource(out var current) || !ReferenceEquals(current, view))
-		{
-			StopTracking();
-			_viewPropertyChangedProxy = new WeakNotifyPropertyChangedProxy(view, _viewPropertyChanged);
-			_viewHandlerChangedProxy = new WeakHandlerChangedProxy(view, _viewHandlerChanged);
-		}
-
-		UpdateVisibility(view);
-	}
-
-	internal void StopTracking()
-	{
-		_viewPropertyChangedProxy?.Unsubscribe();
-		_viewPropertyChangedProxy = null;
-		_viewHandlerChangedProxy?.Unsubscribe();
-		_viewHandlerChangedProxy = null;
-	}
-
-	// Called when this host is replaced, so it neither keeps the old platform view parented
-	// (which would prevent the view being hosted elsewhere) nor reacts to its later reconnects.
-	internal void Release()
-	{
-		StopTracking();
-#pragma warning disable RS0030 // Supplementary hosts hold a single child.
-		Children.Clear();
-#pragma warning restore RS0030
-	}
-
-	// Reconnecting a handler creates a new platform view without remapping the supplementary view.
-	// A wrapped view keeps its slot (ReconnectContainer swaps the wrapper's child), but an unwrapped
-	// view leaves the old platform view here. HandlerChanged can be raised before the handler maps
-	// its container, so re-host once mapping has finished and the final root element is known.
-	void OnViewHandlerChanged(object? sender, EventArgs e)
-	{
-		if (_rehostQueued || sender is not View { Handler: not null })
-		{
-			return;
-		}
-
-		_rehostQueued = DispatcherQueue?.TryEnqueue(Rehost) == true;
-		if (!_rehostQueued)
-			MauiLogger<SupplementaryViewHost>.Log(LogLevel.Warning, "Unable to queue supplementary view rehosting.");
-	}
-
-	void Rehost()
-	{
-		_rehostQueued = false;
-
-		if (_viewPropertyChangedProxy is null ||
-			!_viewPropertyChangedProxy.TryGetSource(out var source) || source is not View view ||
-			view.Handler is not IViewHandler handler ||
-			(handler.ContainerView ?? handler.PlatformView) is not FrameworkElement root)
-		{
-			return;
-		}
-
-#pragma warning disable RS0030 // Supplementary hosts hold a single child.
-		if (Children.Contains(root) || root.Parent is not null ||
-			UI.Xaml.Media.VisualTreeHelper.GetParent(root) is not null)
-		{
-			return;
-		}
-
-		Children.Clear();
-		Children.Add(root);
-#pragma warning restore RS0030
-	}
-
-	void OnViewPropertyChanged(object? sender, PropertyChangedEventArgs e)
-	{
-		if (sender is not View view)
-		{
-			return;
-		}
-
-		if (string.IsNullOrEmpty(e.PropertyName))
-		{
-			UpdateVisibility(view);
-			ItemsViewExtensions.ApplyMauiLayoutProperties(view, this);
-		}
-		else if (e.PropertyName == VisualElement.IsVisibleProperty.PropertyName)
-		{
-			UpdateVisibility(view);
-		}
-		else if (e.PropertyName == View.MarginProperty.PropertyName ||
-			e.PropertyName == View.HorizontalOptionsProperty.PropertyName ||
-			e.PropertyName == View.VerticalOptionsProperty.PropertyName)
-		{
-			ItemsViewExtensions.ApplyMauiLayoutProperties(view, this);
-		}
-	}
-
-	void UpdateVisibility(View view) =>
-		Visibility = view.IsVisible ? WVisibility.Visible : WVisibility.Collapsed;
-
-	sealed class WeakHandlerChangedProxy : WeakEventProxy<Element, EventHandler>
-	{
-		public WeakHandlerChangedProxy(Element source, EventHandler handler)
-		{
-			Subscribe(source, handler);
-		}
-
-		void OnHandlerChanged(object? sender, EventArgs e)
-		{
-			if (TryGetHandler(out var handler))
-			{
-				handler(sender, e);
-			}
-			else
-			{
-				Unsubscribe();
-			}
-		}
-
-		public override void Subscribe(Element source, EventHandler handler)
-		{
-			if (TryGetSource(out var s))
-			{
-				s.HandlerChanged -= OnHandlerChanged;
-			}
-
-			source.HandlerChanged += OnHandlerChanged;
-			base.Subscribe(source, handler);
-		}
-
-		public override void Unsubscribe()
-		{
-			if (TryGetSource(out var s))
-			{
-				s.HandlerChanged -= OnHandlerChanged;
-			}
-
-			base.Unsubscribe();
-		}
-	}
-}
-
 /// <summary>
 /// Base handler for ItemsView controls on Windows, providing item source management,
 /// layout, scrolling, snap points, empty views, headers, and footers.
@@ -246,48 +86,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		GridItemsLayout gridLayout => gridLayout.Orientation == ItemsLayoutOrientation.Horizontal,
 		_ => false
 	};
-
-	static FrameworkElement? HostSupplementaryView(FrameworkElement? element, View? view, FrameworkElement? previousHost)
-	{
-		var hosted = HostSupplementaryViewCore(element, view, previousHost);
-
-		if (previousHost is SupplementaryViewHost oldHost && !ReferenceEquals(oldHost, hosted))
-		{
-			oldHost.Release();
-		}
-
-		return hosted;
-	}
-
-	static FrameworkElement? HostSupplementaryViewCore(FrameworkElement? element, View? view, FrameworkElement? previousHost)
-	{
-		if (element is null || view is null || view.Handler is not IViewHandler handler ||
-			!ReferenceEquals(element, handler.ContainerView ?? handler.PlatformView))
-		{
-			return element;
-		}
-
-		SupplementaryViewHost host;
-#pragma warning disable RS0030 // Supplementary hosts are populated once and reused during mapping.
-		if (element.Parent is SupplementaryViewHost existingHost)
-		{
-			host = existingHost;
-		}
-		// Parent may still be null when both content and template are mapped before the host is loaded.
-		else if (previousHost is SupplementaryViewHost cachedHost && cachedHost.Children.Contains(element))
-		{
-			host = cachedHost;
-		}
-		else
-		{
-			host = new SupplementaryViewHost();
-			host.Children.Add(element);
-		}
-#pragma warning restore RS0030
-
-		host.TrackView(view);
-		return host;
-	}
 
 	public ItemsViewHandler2() : base(ItemsViewMapper)
 	{
@@ -513,10 +311,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		_itemFactory = null;
 
 		// Clean up logical children for empty view, header, and footer to prevent memory leaks
-		(_emptyView as SupplementaryViewHost)?.Release();
-		(_header as SupplementaryViewHost)?.Release();
-		(_footer as SupplementaryViewHost)?.Release();
-
 		if (_mauiEmptyView is not null && _emptyViewDisplayed)
 		{
 			ItemsView?.RemoveLogicalChild(_mauiEmptyView);
@@ -1377,7 +1171,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		var emptyViewTemplate = Element.EmptyViewTemplate;
 
 		// Clear empty view
-		if (emptyView is null && (emptyViewTemplate is null || emptyViewTemplate is DataTemplateSelector))
+		if (emptyView is null && emptyViewTemplate is null)
 		{
 			if (_emptyViewDisplayed)
 			{
@@ -1390,7 +1184,14 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				_emptyViewDisplayed = false;
 			}
 
-			(_emptyView as SupplementaryViewHost)?.Release();
+			_emptyView = null;
+			_mauiEmptyView = null;
+			(PlatformView as IEmptyView)?.SetEmptyView(null, null);
+			return;
+		}
+
+		if (emptyViewTemplate is DataTemplateSelector && emptyView is null)
+		{
 			_emptyView = null;
 			_mauiEmptyView = null;
 			(PlatformView as IEmptyView)?.SetEmptyView(null, null);
@@ -1399,8 +1200,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Resolve empty view
 		var oldMauiEmptyView = _mauiEmptyView;
-		var oldEmptyView = _emptyView;
-		_mauiEmptyView = null;
 		_emptyView = emptyViewTemplate != null
 			? ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, emptyViewTemplate, MauiContext!, ref _mauiEmptyView, ItemsView)
 			: emptyView switch
@@ -1426,8 +1225,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// The MAUI layout system does not handle these when the view is hosted
 		// outside a MAUI layout (i.e. inside a WinUI ContentControl), so we
 		// must transfer them manually — same as we do for Header and Footer.
-		_emptyView = HostSupplementaryView(_emptyView, _mauiEmptyView, oldEmptyView);
-		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiEmptyView, _emptyView);
+		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiEmptyView, _emptyView as Microsoft.UI.Xaml.FrameworkElement);
 
 		(PlatformView as IEmptyView)?.SetEmptyView(_emptyView, _mauiEmptyView);
 		UpdateEmptyViewVisibility();
@@ -1500,25 +1298,22 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				if (PlatformView is MauiItemsView mauiItemsView)
 				{
 					mauiItemsView.HeaderVisibility = WVisibility.Collapsed;
+					mauiItemsView.SetHeader(null);
 				}
 
 				if (_mauiHeader is not null)
 				{
 					ItemsView.RemoveLogicalChild(_mauiHeader);
 				}
+				_mauiHeader = null;
+				_header = null;
 				_headerDisplayed = false;
 			}
-			(_header as SupplementaryViewHost)?.Release();
-			_header = null;
-			_mauiHeader = null;
-			(PlatformView as MauiItemsView)?.SetHeader(null);
 			return;
 		}
 
 		// Save old logical child reference before realization overwrites _mauiHeader via ref
 		var oldMauiHeader = _mauiHeader;
-		var oldHeader = _header;
-		_mauiHeader = null;
 
 		// If HeaderTemplate is set, use it regardless of header value
 		if (headerTemplate is not null)
@@ -1551,7 +1346,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
-		_header = HostSupplementaryView(_header, _mauiHeader, oldHeader);
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiHeader, _header);
 
 		if (PlatformView is MauiItemsView platformItemsView && _header is not null)
@@ -1592,25 +1386,22 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				if (PlatformView is MauiItemsView mauiItemsView)
 				{
 					mauiItemsView.FooterVisibility = WVisibility.Collapsed;
+					mauiItemsView.SetFooter(null);
 				}
 
 				if (_mauiFooter is not null)
 				{
 					ItemsView.RemoveLogicalChild(_mauiFooter);
 				}
+				_mauiFooter = null;
+				_footer = null;
 				_footerDisplayed = false;
 			}
-			(_footer as SupplementaryViewHost)?.Release();
-			_footer = null;
-			_mauiFooter = null;
-			(PlatformView as MauiItemsView)?.SetFooter(null);
 			return;
 		}
 
 		// Save old logical child reference before realization overwrites _mauiFooter via ref
 		var oldMauiFooter = _mauiFooter;
-		var oldFooter = _footer;
-		_mauiFooter = null;
 
 		// If FooterTemplate is set, use it regardless of footer value
 		if (footerTemplate is not null)
@@ -1643,7 +1434,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
-		_footer = HostSupplementaryView(_footer, _mauiFooter, oldFooter);
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiFooter, _footer);
 
 		if (PlatformView is MauiItemsView platformItemsView && _footer is not null)
