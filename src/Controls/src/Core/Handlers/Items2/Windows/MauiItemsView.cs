@@ -26,13 +26,16 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 	ContentControl? _emptyViewContentControl;
 	FrameworkElement? _emptyView;
 	View? _mauiEmptyView;
+	IView? _emptyViewOwner;
 	WVisibility _emptyViewVisibility = WVisibility.Collapsed;
 
 	ContentControl? _headerContentControl;
 	FrameworkElement? _header;
+	IView? _mauiHeader;
 
 	ContentControl? _footerContentControl;
 	FrameworkElement? _footer;
+	IView? _mauiFooter;
 
 	WStackPanel? _containerPanel;
 	FrameworkElement? _itemsRepeater;
@@ -184,32 +187,58 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 	{
 		_emptyView = emptyView;
 		_mauiEmptyView = mauiEmptyView;
+		_emptyViewOwner = GetRootOwner(emptyView, mauiEmptyView);
 
 		if (_emptyViewContentControl is not null)
 		{
-			_emptyViewContentControl.Content = emptyView;
+			SetHostedContent(_emptyViewContentControl, _emptyView, _emptyViewOwner);
 		}
 	}
 
 	/// <summary>Sets the header content.</summary>
-	internal void SetHeader(FrameworkElement? header)
+	internal void SetHeader(FrameworkElement? header, IView? mauiHeader = null)
 	{
 		_header = header;
+		_mauiHeader = GetRootOwner(header, mauiHeader);
 
 		if (_headerContentControl is not null)
 		{
-			_headerContentControl.Content = header;
+			SetHostedContent(_headerContentControl, _header, _mauiHeader);
 		}
 	}
 
 	/// <summary>Sets the footer content.</summary>
-	internal void SetFooter(FrameworkElement? footer)
+	internal void SetFooter(FrameworkElement? footer, IView? mauiFooter = null)
 	{
 		_footer = footer;
+		_mauiFooter = GetRootOwner(footer, mauiFooter);
 
 		if (_footerContentControl is not null)
 		{
-			_footerContentControl.Content = footer;
+			SetHostedContent(_footerContentControl, _footer, _mauiFooter);
+		}
+	}
+
+	static IView? GetRootOwner(FrameworkElement? root, IView? view) =>
+		root is not null && view?.Handler is IPlatformViewHandler handler &&
+		(ReferenceEquals(root, handler.PlatformView) || ReferenceEquals(root, handler.ContainerView))
+			? view
+			: null;
+
+	// The root can switch between PlatformView and WrapperView after it is cached.
+	static FrameworkElement? GetCurrentRoot(FrameworkElement? cached, IView? owner) =>
+		owner?.Handler is IPlatformViewHandler handler
+			? (handler.ContainerView ?? handler.PlatformView) as FrameworkElement ?? cached
+			: cached;
+
+	static void SetHostedContent(ContentControl host, FrameworkElement? cached, IView? owner) =>
+		Microsoft.Maui.Handlers.ViewHandler.SetContentControlContent(host, GetCurrentRoot(cached, owner), owner);
+
+	static void ClearHostedContent(ContentControl? host)
+	{
+		if (host is not null)
+		{
+			host.Content = null;
 		}
 	}
 
@@ -219,6 +248,11 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 		CleanUpAutomationEvents();
 
 		base.OnApplyTemplate();
+
+		// The previous template's hosts still own their content, which must be released before it can be rehosted.
+		ClearHostedContent(_emptyViewContentControl);
+		ClearHostedContent(_headerContentControl);
+		ClearHostedContent(_footerContentControl);
 
 		// WinUI's base.OnApplyTemplate() re-assigns ItemTransitionProvider to its
 		// default StackLayoutItemCollectionTransitionProvider (cascade animation).
@@ -250,19 +284,19 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 		{
 			if (_emptyView is not null)
 			{
-				_emptyViewContentControl.Content = _emptyView;
+				SetHostedContent(_emptyViewContentControl, _emptyView, _emptyViewOwner);
 			}
 			_emptyViewContentControl.Visibility = _emptyViewVisibility;
 		}
 
 		if (_header is not null && _headerContentControl is not null)
 		{
-			_headerContentControl.Content = _header;
+			SetHostedContent(_headerContentControl, _header, _mauiHeader);
 		}
 
 		if (_footer is not null && _footerContentControl is not null)
 		{
-			_footerContentControl.Content = _footer;
+			SetHostedContent(_footerContentControl, _footer, _mauiFooter);
 		}
 
 		// Apply orientation if it was set before template was applied

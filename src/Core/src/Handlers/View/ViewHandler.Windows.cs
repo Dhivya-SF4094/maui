@@ -12,6 +12,35 @@ namespace Microsoft.Maui.Handlers;
 public partial class ViewHandler
 {
 	readonly static ConditionalWeakTable<PlatformView, ViewHandler> FocusManagerMapping = new();
+	WeakReference<Microsoft.UI.Xaml.Controls.ContentControl>? _contentControlHost;
+
+	internal static void SetContentControlContent(Microsoft.UI.Xaml.Controls.ContentControl host, PlatformView? content, IView? view)
+	{
+		host.Content = content;
+		if (content is not null && view?.Handler is ViewHandler handler && ReferenceEquals(content, handler.ContainerView ?? handler.PlatformView))
+			handler.SetContentControlHost(host);
+	}
+
+	internal void SetContentControlHost(Microsoft.UI.Xaml.Controls.ContentControl host)
+	{
+		if (_contentControlHost is null)
+			_contentControlHost = new(host);
+		else
+			_contentControlHost.SetTarget(host);
+	}
+
+	internal Microsoft.UI.Xaml.Controls.ContentControl? GetContentControlHost(PlatformView child)
+	{
+		var host = child.Parent as Microsoft.UI.Xaml.Controls.ContentControl;
+		if (host is null)
+			_contentControlHost?.TryGetTarget(out host);
+
+		if (host is null || !ReferenceEquals(host.Content, child))
+			return null;
+
+		SetContentControlHost(host);
+		return host;
+	}
 
 	static ViewHandler()
 	{

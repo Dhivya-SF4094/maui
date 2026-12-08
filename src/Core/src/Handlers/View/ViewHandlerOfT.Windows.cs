@@ -8,8 +8,6 @@ namespace Microsoft.Maui.Handlers
 {
 	public abstract partial class ViewHandler<TVirtualView, TPlatformView> : IPlatformViewHandler
 	{
-		WeakReference<ContentControl>? _contentControlParent;
-
 		public override void PlatformArrange(Rect rect) =>
 			this.PlatformArrangeHandler(rect);
 
@@ -30,7 +28,7 @@ namespace Microsoft.Maui.Handlers
 #pragma warning restore RS0030 // Do not use banned APIs
 
 			var oldIndex = oldParentChildren?.IndexOf(PlatformView);
-			var oldContentControl = GetContentControlParent(PlatformView);
+			var oldContentControl = GetContentControlHost(PlatformView);
 
 			if (oldIndex is int oldIdx && oldIdx >= 0)
 			{
@@ -52,7 +50,7 @@ namespace Microsoft.Maui.Handlers
 			if (oldContentControl is not null)
 			{
 				SwapContentLayout(PlatformView, ContainerView);
-				oldContentControl.Content = ContainerView;
+				SetContentControlContent(oldContentControl, ContainerView, VirtualView);
 			}
 			else if (oldIndex is int idx && idx >= 0)
 			{
@@ -87,7 +85,7 @@ namespace Microsoft.Maui.Handlers
 #pragma warning restore RS0030 // Do not use banned APIs
 
 			var oldIndex = oldParentChildren?.IndexOf(ContainerView);
-			var oldContentControl = GetContentControlParent(ContainerView);
+			var oldContentControl = GetContentControlHost(ContainerView);
 
 			if (oldIndex is int oldIdx && oldIdx >= 0)
 			{
@@ -104,7 +102,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (oldContentControl is not null)
 			{
-				oldContentControl.Content = PlatformView;
+				SetContentControlContent(oldContentControl, PlatformView, VirtualView);
 			}
 			else if (oldIndex is int idx && idx >= 0)
 			{
@@ -123,24 +121,6 @@ namespace Microsoft.Maui.Handlers
 					wrapperView.Dispose();
 				}
 			}
-		}
-
-		ContentControl? GetContentControlParent(FrameworkElement child)
-		{
-			var parent = child.Parent as ContentControl;
-			if (parent is null)
-				_contentControlParent?.TryGetTarget(out parent);
-
-			if (parent is null || !ReferenceEquals(parent.Content, child))
-				return null;
-
-			// ContentControl reparents its content during layout, so Parent can temporarily be null.
-			if (_contentControlParent is null)
-				_contentControlParent = new(parent);
-			else
-				_contentControlParent.SetTarget(parent);
-
-			return parent;
 		}
 
 		// A ContentControl lays out its content using the content's own margin and alignment, so they belong to the hosted root.

@@ -423,7 +423,7 @@ internal partial class ElementWrapper : ContentControl
 
 			var platformView = VirtualView.ToPlatform(_context);
 			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
-			Content = platformView;
+			Microsoft.Maui.Handlers.ViewHandler.SetContentControlContent(this, platformView, VirtualView);
 			UpdateAccessibilityView();
 		}
 	}
@@ -442,6 +442,12 @@ internal partial class ElementWrapper : ContentControl
 				: _defaultAccessibilityView;
 
 		platformView.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+
+		// Keep the wrapped native view in sync so it isn't left hidden from the accessibility tree.
+		if (platformView is WrapperView { Child: FrameworkElement child })
+		{
+			child.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+		}
 	}
 
 	void OnLoadedCreatePlatformView(object sender, RoutedEventArgs e)

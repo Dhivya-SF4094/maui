@@ -169,6 +169,115 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("header", false)]
+		[InlineData("header", true)]
+		[InlineData("footer", false)]
+		[InlineData("footer", true)]
+		[InlineData("empty", false)]
+		[InlineData("empty", true)]
+		public async Task CollectionView2SupplementaryViewSurvivesTemplateReapply(string location, bool initiallyWrapped)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Content", BackgroundColor = initiallyWrapped ? Colors.Red : null };
+			// WinUI's ItemsView can't reapply its template while items are realized, so keep the source empty.
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = Array.Empty<string>()
+			};
+			if (location == "header")
+				collectionView.Header = label;
+			else if (location == "footer")
+				collectionView.Footer = label;
+			else
+				collectionView.EmptyView = label;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => label.Handler is LabelHandler lh && lh.PlatformView.IsLoaded);
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				label.BackgroundColor = label.BackgroundColor is null ? Colors.Red : null;
+
+				var itemsView = (MauiItemsView)handler.PlatformView;
+				var template = itemsView.Template;
+				itemsView.Template = null;
+				itemsView.Template = template;
+				itemsView.ApplyTemplate();
+
+				FrameworkElement Root() => (FrameworkElement)(labelHandler.ContainerView ?? labelHandler.PlatformView);
+				await AssertEventually(() => Root().Parent is UI.Xaml.Controls.ContentControl host &&
+					ReferenceEquals(host.Content, Root()) && labelHandler.PlatformView.IsLoaded);
+
+				// The new template host must also be found when the container changes again.
+				label.BackgroundColor = label.BackgroundColor is null ? Colors.Red : null;
+				await AssertEventually(() => Root().Parent is UI.Xaml.Controls.ContentControl host &&
+					ReferenceEquals(host.Content, Root()) && labelHandler.PlatformView.IsLoaded);
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2WrappedHeaderUnwrappedBeforeAttachIsHosted()
+		{
+			SetupBuilderCollectionView2();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = new[] { "item" }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var label = new Label { Text = "Content", BackgroundColor = Colors.Red };
+				collectionView.Header = label;
+				label.BackgroundColor = null;
+
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.Null(labelHandler.ContainerView);
+				await AssertEventually(() => labelHandler.PlatformView.Parent is UI.Xaml.Controls.ContentControl host &&
+					ReferenceEquals(host.Content, labelHandler.PlatformView) && labelHandler.PlatformView.IsLoaded);
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2WrappedItemKeepsAccessibilityViewInSync()
+		{
+			SetupBuilderCollectionView2();
+
+			Label label = null;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					label = new Label { Text = "Content" };
+					SemanticProperties.SetDescription(label, "Description");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => label?.Handler is LabelHandler lh && lh.PlatformView.IsLoaded);
+				var native = ((LabelHandler)label.Handler).PlatformView;
+				var wrapper = (UI.Xaml.Controls.ContentControl)native.Parent;
+
+				label.BackgroundColor = Colors.Red;
+				var container = Assert.IsType<WrapperView>(label.Handler.ContainerView);
+				SemanticProperties.SetDescription(label, null);
+
+				Assert.Same(container, wrapper.Content);
+				Assert.NotEqual(UI.Xaml.Automation.Peers.AccessibilityView.Raw, UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(container));
+				Assert.Equal(UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(container), UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(native));
+			});
+		}
+
 		[Fact]
 		public async Task CollectionView2ImageRemainsHostedWhenAspectChanges()
 		{
