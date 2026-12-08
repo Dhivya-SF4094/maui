@@ -46,6 +46,21 @@ namespace Microsoft.Maui.DeviceTests
 		int GetPlatformMaxLines(LabelHandler labelHandler) =>
 			GetPlatformLabel(labelHandler).MaxLines;
 
+		static void AssertTransformTranslation(UI.Xaml.Media.GeneralTransform transform, double x, double y)
+		{
+			if (transform is UI.Xaml.Media.CompositeTransform compositeTransform)
+			{
+				Assert.Equal(x, compositeTransform.TranslateX);
+				Assert.Equal(y, compositeTransform.TranslateY);
+			}
+			else
+			{
+				var matrixTransform = Assert.IsType<UI.Xaml.Media.MatrixTransform>(transform);
+				Assert.Equal(x, matrixTransform.Matrix.OffsetX);
+				Assert.Equal(y, matrixTransform.Matrix.OffsetY);
+			}
+		}
+
 		Task<float> GetPlatformOpacity(LabelHandler labelHandler)
 		{
 			return InvokeOnMainThreadAsync(() =>
@@ -109,6 +124,88 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(container.IsHitTestVisible);
 				Assert.True(handler.PlatformView.IsHitTestVisible);
+			});
+		}
+
+		[Fact]
+		public async Task DetachedContainerChangesDoNotApplyTransformTwice()
+		{
+			var label = new Label { TranslationX = 10 };
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var native = handler.PlatformView;
+				Assert.Null(native.Parent);
+				AssertTransformTranslation(native.RenderTransform, 10, 0);
+
+				label.BackgroundColor = Colors.Red;
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Null(container.Parent);
+				AssertIsIdentity(native.RenderTransform);
+				AssertTransformTranslation(container.RenderTransform, 10, 0);
+
+				label.TranslationX = 20;
+				AssertIsIdentity(native.RenderTransform);
+				AssertTransformTranslation(container.RenderTransform, 20, 0);
+
+				label.BackgroundColor = null;
+				Assert.Null(handler.ContainerView);
+				AssertTransformTranslation(native.RenderTransform, 20, 0);
+			});
+
+			static void AssertIsIdentity(UI.Xaml.Media.GeneralTransform transform)
+			{
+				var point = new global::Windows.Foundation.Point(3, 5);
+				Assert.Equal(point, transform?.TransformPoint(point) ?? point);
+			}
+
+		}
+
+		[Fact]
+		public async Task ContainerChangesPreserveNativeTransformWithoutMauiTransform()
+		{
+			var label = new Label();
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var native = handler.PlatformView;
+				var nativeTransform = new UI.Xaml.Media.TranslateTransform { X = 10 };
+				native.RenderTransform = nativeTransform;
+
+				label.BackgroundColor = Colors.Red;
+				Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Same(nativeTransform, native.RenderTransform);
+
+				label.BackgroundColor = null;
+				Assert.Null(handler.ContainerView);
+				Assert.Same(nativeTransform, native.RenderTransform);
+			});
+		}
+
+		[Fact]
+		public async Task ContainerChangesPreserveNativeProjectionWithMauiTransform()
+		{
+			var label = new Label { TranslationX = 10 };
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var native = handler.PlatformView;
+				var nativeProjection = new UI.Xaml.Media.PlaneProjection { RotationY = 10 };
+				native.Projection = nativeProjection;
+
+				label.BackgroundColor = Colors.Red;
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Same(nativeProjection, native.Projection);
+				AssertTransformTranslation(container.RenderTransform, 10, 0);
+
+				label.BackgroundColor = null;
+				Assert.Null(handler.ContainerView);
+				Assert.Same(nativeProjection, native.Projection);
+				AssertTransformTranslation(native.RenderTransform, 10, 0);
 			});
 		}
 

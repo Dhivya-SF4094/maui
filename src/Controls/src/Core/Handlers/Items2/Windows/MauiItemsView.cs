@@ -192,7 +192,7 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 	}
 
 	/// <summary>Sets the header content.</summary>
-	internal void SetHeader(FrameworkElement header)
+	internal void SetHeader(FrameworkElement? header)
 	{
 		_header = header;
 
@@ -203,7 +203,7 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 	}
 
 	/// <summary>Sets the footer content.</summary>
-	internal void SetFooter(FrameworkElement footer)
+	internal void SetFooter(FrameworkElement? footer)
 	{
 		_footer = footer;
 

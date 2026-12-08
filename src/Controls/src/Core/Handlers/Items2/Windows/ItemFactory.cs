@@ -346,10 +346,9 @@ internal partial class ElementWrapper : ContentControl
 	/// <summary>Whether this wrapper hosts a group header or footer (excluded from size caching).</summary>
 	public bool IsHeaderOrFooter { get; set; }
 
-	// Stored so RecycleElement can unsubscribe without a flag — mirrors iOS prepareForReuse.
-	SizeChangedEventHandler? _contentSizeChangedHandler;
-	FrameworkElement? _observedContent;
+	ContentSizeObserver? _contentSizeObserver;
 	WAccessibilityView? _defaultAccessibilityView;
+	FrameworkElement? _accessibilityRoot;
 	bool _semanticsRefreshAttached;
 
 	/// <summary>
@@ -374,12 +373,8 @@ internal partial class ElementWrapper : ContentControl
 	/// </summary>
 	internal void UnwireContentSizeObserver()
 	{
-		if (_observedContent != null && _contentSizeChangedHandler != null)
-		{
-			_observedContent.SizeChanged -= _contentSizeChangedHandler;
-			_contentSizeChangedHandler = null;
-			_observedContent = null;
-		}
+		_contentSizeObserver?.Unsubscribe();
+		_contentSizeObserver = null;
 	}
 
 	public ElementWrapper(IMauiContext context)
@@ -435,9 +430,10 @@ internal partial class ElementWrapper : ContentControl
 
 	internal void UpdateAccessibilityView()
 	{
-		if (VirtualView is not Element element || VirtualView.Handler is not IViewHandler viewHandler ||
-			(viewHandler.ContainerView ?? viewHandler.PlatformView) is not FrameworkElement platformView)
+		var platformView = GetPlatformRoot();
+		if (VirtualView is not Element element || platformView is null)
 		{
+			_accessibilityRoot = null;
 			return;
 		}
 
@@ -448,7 +444,13 @@ internal partial class ElementWrapper : ContentControl
 				: _defaultAccessibilityView;
 
 		platformView.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+		_accessibilityRoot = platformView;
 	}
+
+	FrameworkElement? GetPlatformRoot() =>
+		VirtualView?.Handler is IViewHandler handler
+			? (handler.ContainerView ?? handler.PlatformView) as FrameworkElement
+			: null;
 
 	void OnLoadedCreatePlatformView(object sender, RoutedEventArgs e)
 	{
@@ -469,6 +471,10 @@ internal partial class ElementWrapper : ContentControl
 	protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size availableSize)
 	{
 		EnsurePlatformViewCreated();
+		var root = GetPlatformRoot();
+		if (!ReferenceEquals(_accessibilityRoot, root))
+			UpdateAccessibilityView();
+		_contentSizeObserver?.Observe(root);
 		var handler = GetCollectionViewHandler();
 		// Check if we should use cached first item size.
 		// Headers and footers always measure at their natural size — never pin them to the
@@ -505,33 +511,10 @@ internal partial class ElementWrapper : ContentControl
 			var currentCached = handler.GetCachedFirstItemSize();
 			if (currentCached.IsEmpty)
 			{
-				// For first item with images: Hook into content's SizeChanged to update cache when images load
-				if (VirtualView is View firstView && Content is FrameworkElement content)
+				if (root is not null)
 				{
-					void OnContentSizeChanged(object? sender, Microsoft.UI.Xaml.SizeChangedEventArgs e)
-					{
-						var currentCache = handler.GetCachedFirstItemSize();
-						if (!currentCache.IsEmpty && (e.NewSize.Width > currentCache.Width || e.NewSize.Height > currentCache.Height))
-						{
-							handler.SetCachedFirstItemSize(e.NewSize);
-							InvalidateMeasure();
-						}
-					}
-					void OnContentUnloaded(object? sender, RoutedEventArgs e)
-					{
-						if (sender is FrameworkElement element)
-						{
-							element.SizeChanged -= OnContentSizeChanged;
-							element.Unloaded -= OnContentUnloaded;
-						}
-						_contentSizeChangedHandler = null;
-						_observedContent = null;
-					}
-					// Store delegate and content so RecycleElement can unsubscribe directly.
-					_contentSizeChangedHandler = OnContentSizeChanged;
-					_observedContent = content;
-					content.SizeChanged += OnContentSizeChanged;
-					content.Unloaded += OnContentUnloaded;
+					_contentSizeObserver ??= new ContentSizeObserver(this);
+					_contentSizeObserver.Observe(root);
 				}
 				handler.SetCachedFirstItemSize(measuredSize);
 			}
@@ -569,5 +552,54 @@ internal partial class ElementWrapper : ContentControl
 			Clip = null;
 		}
 		return base.ArrangeOverride(finalSize);
+	}
+
+	sealed class ContentSizeObserver
+	{
+		readonly WeakReference<ElementWrapper> _owner;
+		FrameworkElement? _content;
+
+		public ContentSizeObserver(ElementWrapper owner) => _owner = new(owner);
+
+		public void Observe(FrameworkElement? content)
+		{
+			if (ReferenceEquals(_content, content))
+				return;
+
+			Unsubscribe();
+			_content = content;
+			if (_content is not null)
+				_content.SizeChanged += OnSizeChanged;
+		}
+
+		public void Unsubscribe()
+		{
+			if (_content is not null)
+				_content.SizeChanged -= OnSizeChanged;
+			_content = null;
+		}
+
+		void OnSizeChanged(object sender, SizeChangedEventArgs e)
+		{
+			if (!_owner.TryGetTarget(out var owner))
+			{
+				Unsubscribe();
+				return;
+			}
+
+			if (!ReferenceEquals(sender, owner.GetPlatformRoot()))
+				return;
+
+			var handler = owner.GetCollectionViewHandler();
+			if (handler is null)
+				return;
+
+			var cachedSize = handler.GetCachedFirstItemSize();
+			if (!cachedSize.IsEmpty && (e.NewSize.Width > cachedSize.Width || e.NewSize.Height > cachedSize.Height))
+			{
+				handler.SetCachedFirstItemSize(e.NewSize);
+				owner.InvalidateMeasure();
+			}
+		}
 	}
 }

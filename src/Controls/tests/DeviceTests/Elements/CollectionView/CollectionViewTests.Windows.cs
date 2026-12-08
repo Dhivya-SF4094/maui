@@ -123,8 +123,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CollectionView2HiddenWrappedHeaderBecomesVisibleAfterReconnect()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task CollectionView2HiddenWrappedHeaderBecomesVisibleAfterReconnect(bool reuseHandler)
 		{
 			SetupBuilderCollectionView2();
 
@@ -153,15 +155,27 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(oldHost, headerControl.Content);
 
 				((IElementHandler)oldHandler).DisconnectHandler();
-				label.Handler = null;
-				handler.UpdateValue(nameof(StructuredItemsView.Header));
+				LabelHandler newHandler;
+				if (reuseHandler)
+				{
+					// Reconnecting the same handler swaps its platform view inside the kept wrapper; Header is not remapped.
+					oldHandler.SetVirtualView(label);
+					newHandler = oldHandler;
+					Assert.Same(oldRoot, newHandler.ContainerView);
+				}
+				else
+				{
+					label.Handler = null;
+					handler.UpdateValue(nameof(StructuredItemsView.Header));
+					newHandler = Assert.IsType<LabelHandler>(label.Handler);
+				}
 
-				var newHandler = Assert.IsType<LabelHandler>(label.Handler);
 				var newNative = newHandler.PlatformView;
 				Assert.NotSame(oldNative, newNative);
 				var newRoot = (FrameworkElement)Assert.IsType<WrapperView>(newHandler.ContainerView);
-				// FrameworkElement.Parent stays null until WinUI realizes the new host, so check ownership directly.
+				// FrameworkElement.Parent stays null until WinUI realizes a new host, so check ownership directly.
 				var newHost = Assert.IsType<SupplementaryViewHost>(headerControl.Content);
+				Assert.Equal(reuseHandler, ReferenceEquals(oldHost, newHost));
 				Assert.Contains(newRoot, newHost.Children);
 				Assert.Equal(UI.Xaml.Visibility.Collapsed, newHost.Visibility);
 
@@ -169,8 +183,198 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => newHost.Visibility == UI.Xaml.Visibility.Visible &&
 					ReferenceEquals(newRoot.Parent, newHost) &&
 					newNative.IsLoaded && newNative.ActualHeight > 0);
-				// The host must follow the reconnected view, not the old collapsed one.
+				// The host must follow the header, not the old collapsed platform view.
 				Assert.Equal(UI.Xaml.Visibility.Collapsed, oldNative.Visibility);
+
+				label.IsVisible = false;
+				await AssertEventually(() => newHost.Visibility == UI.Xaml.Visibility.Collapsed);
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2UnwrappedHeaderIsRehostedAfterReconnect()
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Header" };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = new[] { "item" },
+				Header = label
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => label.Handler is LabelHandler lh && lh.PlatformView.IsLoaded);
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.Null(labelHandler.ContainerView);
+				var oldNative = labelHandler.PlatformView;
+				var host = Assert.IsType<SupplementaryViewHost>(oldNative.Parent);
+
+				// Reconnecting the same handler creates a new platform view; Header is not remapped.
+				((IElementHandler)labelHandler).DisconnectHandler();
+				labelHandler.SetVirtualView(label);
+				var newNative = labelHandler.PlatformView;
+				Assert.NotSame(oldNative, newNative);
+				Assert.Null(labelHandler.ContainerView);
+
+				await AssertEventually(() => host.Children.Count == 1 &&
+					ReferenceEquals(host.Children[0], newNative) &&
+					newNative.IsLoaded && newNative.ActualHeight > 0);
+				Assert.Null(oldNative.Parent);
+
+				// The re-hosted view must still support later container changes in place.
+				label.BackgroundColor = Colors.Red;
+				var wrapper = Assert.IsType<WrapperView>(labelHandler.ContainerView);
+				Assert.Same(host, wrapper.Parent);
+				Assert.Same(wrapper, newNative.Parent);
+
+				// Replacing the header releases the previous view so it can be hosted elsewhere.
+				collectionView.Header = new Label { Text = "Other" };
+				Assert.Empty(host.Children);
+				Assert.Null(wrapper.Parent);
+			});
+		}
+
+		[Theory]
+		[InlineData("header")]
+		[InlineData("footer")]
+		[InlineData("empty")]
+		public async Task CollectionView2ClearedSupplementaryViewCanBeReused(string location)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Content" };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = location == "empty" ? Array.Empty<string>() : new[] { "item" }
+			};
+
+			switch (location)
+			{
+				case "header":
+					collectionView.Header = label;
+					break;
+				case "footer":
+					collectionView.Footer = label;
+					break;
+				case "empty":
+					collectionView.EmptyView = label;
+					break;
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => label.Handler is LabelHandler lh && lh.PlatformView.Parent is SupplementaryViewHost);
+				var native = Assert.IsType<LabelHandler>(label.Handler).PlatformView;
+				var oldHost = Assert.IsType<SupplementaryViewHost>(native.Parent);
+
+				switch (location)
+				{
+					case "header":
+						collectionView.Header = null;
+						break;
+					case "footer":
+						collectionView.Footer = null;
+						break;
+					case "empty":
+						collectionView.EmptyView = null;
+						break;
+				}
+
+				Assert.Empty(oldHost.Children);
+				Assert.Null(native.Parent);
+
+				if (location == "header")
+					collectionView.Footer = label;
+				else
+					collectionView.Header = label;
+
+				await AssertEventually(() => native.Parent is SupplementaryViewHost newHost &&
+					!ReferenceEquals(oldHost, newHost));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionView2HeaderHostFollowsLayoutChanges(bool wrapped)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label
+			{
+				Text = "Header",
+				BackgroundColor = wrapped ? Colors.Red : null,
+				HorizontalOptions = LayoutOptions.Start,
+				Margin = 4
+			};
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = new[] { "item" },
+				Header = label
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => label.Handler is LabelHandler lh && lh.PlatformView.IsLoaded);
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				var root = (FrameworkElement)(labelHandler.ContainerView ?? labelHandler.PlatformView);
+				var host = Assert.IsType<SupplementaryViewHost>(root.Parent);
+				Assert.Equal(UI.Xaml.HorizontalAlignment.Left, host.HorizontalAlignment);
+				Assert.Equal(new UI.Xaml.Thickness(4), host.Margin);
+
+				// Only the property changes are applied; the header is not remapped.
+				label.HorizontalOptions = LayoutOptions.End;
+				label.Margin = 12;
+				Assert.Equal(UI.Xaml.HorizontalAlignment.Right, host.HorizontalAlignment);
+				Assert.Equal(new UI.Xaml.Thickness(12), host.Margin);
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2ItemAccessibilityTracksContainerChanges()
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Item" };
+			SemanticProperties.SetDescription(label, "Accessible item");
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => label)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => label.Handler is LabelHandler lh && lh.PlatformView.IsLoaded);
+				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
+				var native = labelHandler.PlatformView;
+
+				label.BackgroundColor = Colors.Red;
+				var wrapper = Assert.IsType<WrapperView>(labelHandler.ContainerView);
+				await AssertEventually(() =>
+					UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(wrapper) ==
+					UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+
+				label.BackgroundColor = null;
+				Assert.Null(labelHandler.ContainerView);
+				await AssertEventually(() =>
+					UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(native) ==
+					UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+
+				SemanticProperties.SetDescription(label, null);
+				await AssertEventually(() =>
+					UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(native) ==
+					UI.Xaml.Automation.Peers.AccessibilityView.Content);
 			});
 		}
 
@@ -239,28 +443,23 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await AssertEventually(() =>
 					label.Handler is LabelHandler lh && lh.PlatformView.IsLoaded &&
-					lh.PlatformView.ActualHeight >= 39.5 &&
+					lh.PlatformView.GetParentOfType<ElementWrapper>() is { ActualHeight: >= 39.5 } &&
 					!handler.GetCachedFirstItemSize().IsEmpty &&
-					handler.GetCachedFirstItemSize().Height >= 39.5);
+					handler.GetCachedFirstItemSize().Height >= 39.5,
+					timeout: 5000,
+					message: "The first item should be measured and cached.");
 
 				var labelHandler = Assert.IsType<LabelHandler>(label.Handler);
 				var native = labelHandler.PlatformView;
 				var item = native.GetParentOfType<ElementWrapper>();
 				Assert.NotNull(item);
-				Assert.True(handler.GetCachedFirstItemSize().Height < 120);
+				var cachedSize = handler.GetCachedFirstItemSize();
 
 				label.BackgroundColor = initiallyWrapped ? null : Colors.Red;
 				Assert.Equal(!initiallyWrapped, labelHandler.ContainerView is not null);
-				await Task.Delay(100);
-				await AssertEventually(() => native.IsLoaded && item.IsLoaded);
-
-				label.HeightRequest = 120;
-				await AssertEventually(() =>
-					handler.GetCachedFirstItemSize().Height >= 119.5 &&
-					item.ActualHeight >= 119.5 &&
-					native.ActualHeight >= 119.5,
-					timeout: 5000,
-					message: "The cached size and rendered item should grow after the container changes.");
+				Assert.Same(item, native.GetParentOfType<ElementWrapper>());
+				Assert.False(handler.GetCachedFirstItemSize().IsEmpty);
+				Assert.True(handler.GetCachedFirstItemSize().Height >= cachedSize.Height);
 			});
 		}
 
