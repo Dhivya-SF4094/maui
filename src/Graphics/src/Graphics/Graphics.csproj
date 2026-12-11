@@ -45,6 +45,11 @@
     <WindowsSdkPackageVersion>10.0.19041.45</WindowsSdkPackageVersion>
   </PropertyGroup>
 
+  <PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
+    <!-- CsWinRT generates unsafe code for managed Win2D callbacks. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
   <Import Project="$(MauiSrcDirectory)Workload\Shared\LibraryPacks.targets" />
 
   <Import Project="$(MauiSrcDirectory)PublicAPI.targets" />

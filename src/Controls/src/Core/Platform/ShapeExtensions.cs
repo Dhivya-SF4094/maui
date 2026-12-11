@@ -12,6 +12,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var data = path.Data;
 
+			if (data is TextGeometry)
+				return WindingMode.NonZero;
+
 			FillRule fillRule = FillRule.EvenOdd;
 
 			if (data is GeometryGroup geometryGroup)

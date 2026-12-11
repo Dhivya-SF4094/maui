@@ -74,6 +74,27 @@ namespace Microsoft.Maui.Graphics
 			_subPathsClosed = new List<bool>(path._subPathsClosed);
 		}
 
+		internal void AppendPath(PathF source, float dx, float dy)
+		{
+			if (source.OperationCount == 0)
+				return;
+
+			if (dx == 0 && dy == 0)
+				_points.AddRange(source._points);
+			else
+			{
+				foreach (var point in source._points)
+					_points.Add(new PointF(point.X + dx, point.Y + dy));
+			}
+
+			_operations.AddRange(source._operations);
+			_arcAngles.AddRange(source._arcAngles);
+			_arcClockwise.AddRange(source._arcClockwise);
+			_subPathsClosed.AddRange(source._subPathsClosed);
+			_subPathCount += source._subPathCount;
+			Invalidate();
+		}
+
 		/// <summary>
 		/// Initializes a new path whose first (move) point is the specified point.
 		/// </summary>

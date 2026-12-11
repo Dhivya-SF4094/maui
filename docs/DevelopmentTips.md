@@ -5,7 +5,15 @@ In VS Code, select the device that you will be testing on. Using the Command Pal
 
 ![VS Code Command Palette to pick a target device](https://github.com/dotnet/maui/assets/939291/d008102f-0295-4034-a60a-8c2b58f86641)
 
-There is a sample project in `src/Controls/samples/Controls.Sample.Sandbox`. This is an empty project, which directly references the .NET MAUI code. In this project you can add your code to reproduce an issue while allowing you to set breakpoints in .NET MAUI source code and debug through it easily.
+The [Sandbox project](../src/Controls/samples/Controls.Sample.Sandbox) directly references the .NET MAUI code. You can edit it to reproduce an issue and set breakpoints in MAUI source.
+
+The [Text to Path sample](../src/Controls/samples/Controls.Sample.Sandbox/MainPage.xaml)
+uses `TextGeometry` in `Path.Data` for a gradient-filled outline and in `Clip`
+to mask a gradient. Its [code-behind](../src/Controls/samples/Controls.Sample.Sandbox/MainPage.xaml.cs)
+resolves `ITextPathService` from app services and caches the generated `PathF` for drawing.
+Use app services rather than constructing `PlatformTextPathService` directly when you
+need aliases registered with `ConfigureFonts`. On Android below API 34, the generated
+outlines are polylines.
 
 To let VS Code know this is the project you want to run, select the Sandbox project by going to the Command Palette (<kbd>CTRL</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> or on macOS <kbd>Command</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd>) and start typing `pick startup` and select ".NET MAUI: Pick Startup Project" and then select the Sandbox project.
 

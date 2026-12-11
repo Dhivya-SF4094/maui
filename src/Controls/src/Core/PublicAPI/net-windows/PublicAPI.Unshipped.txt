@@ -1,2 +1,20 @@
 #nullable enable
+Microsoft.Maui.Controls.Shapes.TextGeometry
+Microsoft.Maui.Controls.Shapes.TextGeometry.FontAttributes.get -> Microsoft.Maui.Controls.FontAttributes
+Microsoft.Maui.Controls.Shapes.TextGeometry.FontAttributes.set -> void
+Microsoft.Maui.Controls.Shapes.TextGeometry.FontFamily.get -> string?
+Microsoft.Maui.Controls.Shapes.TextGeometry.FontFamily.set -> void
+Microsoft.Maui.Controls.Shapes.TextGeometry.FontSize.get -> double
+Microsoft.Maui.Controls.Shapes.TextGeometry.FontSize.set -> void
+Microsoft.Maui.Controls.Shapes.TextGeometry.Origin.get -> Microsoft.Maui.Graphics.Point
+Microsoft.Maui.Controls.Shapes.TextGeometry.Origin.set -> void
+Microsoft.Maui.Controls.Shapes.TextGeometry.Text.get -> string?
+Microsoft.Maui.Controls.Shapes.TextGeometry.Text.set -> void
+Microsoft.Maui.Controls.Shapes.TextGeometry.TextGeometry() -> void
+override Microsoft.Maui.Controls.Shapes.TextGeometry.AppendPath(Microsoft.Maui.Graphics.PathF! path) -> void
+static readonly Microsoft.Maui.Controls.Shapes.TextGeometry.FontAttributesProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Shapes.TextGeometry.FontFamilyProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Shapes.TextGeometry.FontSizeProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Shapes.TextGeometry.OriginProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Shapes.TextGeometry.TextProperty -> Microsoft.Maui.Controls.BindableProperty!
 ~static Microsoft.Maui.Controls.ResourceDictionary.CreateMergedDictionary<T>(Microsoft.Maui.Controls.ResourceDictionary mergeTarget) -> T

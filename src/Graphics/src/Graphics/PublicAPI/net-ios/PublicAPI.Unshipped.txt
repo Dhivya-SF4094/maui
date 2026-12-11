@@ -1,1 +1,9 @@
 #nullable enable
+Microsoft.Maui.Graphics.ITextPathService
+Microsoft.Maui.Graphics.ITextPathService.GetTextPath(string? text, Microsoft.Maui.Graphics.IFont? font, float fontSize, Microsoft.Maui.Graphics.TextPathOrigin origin = Microsoft.Maui.Graphics.TextPathOrigin.TopLeft) -> Microsoft.Maui.Graphics.PathF!
+Microsoft.Maui.Graphics.Platform.PlatformTextPathService
+Microsoft.Maui.Graphics.Platform.PlatformTextPathService.GetTextPath(string? text, Microsoft.Maui.Graphics.IFont? font, float fontSize, Microsoft.Maui.Graphics.TextPathOrigin origin = Microsoft.Maui.Graphics.TextPathOrigin.TopLeft) -> Microsoft.Maui.Graphics.PathF!
+Microsoft.Maui.Graphics.Platform.PlatformTextPathService.PlatformTextPathService() -> void
+Microsoft.Maui.Graphics.TextPathOrigin
+Microsoft.Maui.Graphics.TextPathOrigin.Baseline = 1 -> Microsoft.Maui.Graphics.TextPathOrigin
+Microsoft.Maui.Graphics.TextPathOrigin.TopLeft = 0 -> Microsoft.Maui.Graphics.TextPathOrigin
