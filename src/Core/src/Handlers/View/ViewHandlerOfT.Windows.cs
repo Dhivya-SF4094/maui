@@ -3,6 +3,7 @@ using System;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -141,7 +142,19 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			destination.RenderTransform = source.RenderTransform;
+			var transform = source.RenderTransform;
+			if (ReferenceEquals(source, ContainerView) &&
+				destination.RenderTransform is { } nativeTransform && !nativeTransform.Value.IsIdentity &&
+				transform is not null)
+			{
+				// The native child is transformed before its container.
+				var transforms = new TransformGroup();
+				transforms.Children.Add(nativeTransform);
+				transforms.Children.Add(transform);
+				transform = transforms;
+			}
+
+			destination.RenderTransform = transform;
 			destination.RenderTransformOrigin = source.RenderTransformOrigin;
 			source.RenderTransform = null;
 			if (Math.Abs(view.RotationX) != 0 || Math.Abs(view.RotationY) != 0)

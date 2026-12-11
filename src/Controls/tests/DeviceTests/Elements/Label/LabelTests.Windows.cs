@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -182,6 +182,29 @@ namespace Microsoft.Maui.DeviceTests
 				label.BackgroundColor = null;
 				Assert.Null(handler.ContainerView);
 				Assert.Same(nativeTransform, native.RenderTransform);
+			});
+		}
+
+		[Fact]
+		public async Task RemovingContainerPreservesNativeTransformWithMauiTransform()
+		{
+			var label = new Label { BackgroundColor = Colors.Red, TranslationX = 10 };
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var native = handler.PlatformView;
+				var nativeTransform = new UI.Xaml.Media.TranslateTransform { Y = 20 };
+				native.RenderTransform = nativeTransform;
+
+				label.BackgroundColor = null;
+
+				Assert.Null(handler.ContainerView);
+				var transforms = Assert.IsType<UI.Xaml.Media.TransformGroup>(native.RenderTransform);
+				Assert.Same(nativeTransform, transforms.Children[0]);
+				var point = native.RenderTransform.TransformPoint(new global::Windows.Foundation.Point(0, 0));
+				Assert.Equal(10, point.X);
+				Assert.Equal(20, point.Y);
 			});
 		}
 

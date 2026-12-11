@@ -278,6 +278,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionView2FirstItemSizeTracksGrowthAfterUnwrapping(bool unwrap)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Content", BackgroundColor = unwrap ? Colors.Red : null };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemSizingStrategy = ItemSizingStrategy.MeasureFirstItem,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => label)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => label.Handler is LabelHandler lh && lh.PlatformView.IsLoaded &&
+					handler.GetCachedFirstItemSize().Height > 0);
+				var native = ((LabelHandler)label.Handler).PlatformView;
+				if (unwrap)
+				{
+					label.BackgroundColor = null;
+					await AssertEventually(() => native.Parent is ElementWrapper && native.IsLoaded);
+				}
+
+				var host = Assert.IsType<ElementWrapper>(native.Parent);
+				var height = handler.GetCachedFirstItemSize().Height + 40;
+				native.Height = height;
+				await AssertEventually(() => native.ActualHeight >= height);
+				await AssertEventually(() => handler.GetCachedFirstItemSize().Height >= height &&
+					host.ActualHeight >= height);
+			});
+		}
+
 		[Fact]
 		public async Task CollectionView2ImageRemainsHostedWhenAspectChanges()
 		{

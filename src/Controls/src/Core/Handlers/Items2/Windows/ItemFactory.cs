@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Platform;
@@ -386,6 +386,22 @@ internal partial class ElementWrapper : ContentControl
 	{
 		_context = context;
 		IsTabStop = false;
+		Unloaded += OnWrapperUnloaded;
+	}
+
+	void OnWrapperUnloaded(object sender, RoutedEventArgs e) => UnwireContentSizeObserver();
+
+	protected override void OnContentChanged(object oldContent, object newContent)
+	{
+		base.OnContentChanged(oldContent, newContent);
+
+		if (_observedContent is not null && !ReferenceEquals(_observedContent, newContent))
+		{
+			UnwireContentSizeObserver();
+			// Remeasure the replacement and attach its observer even when the previous root populated the cache.
+			GetCollectionViewHandler()?.InvalidateFirstItemSize();
+			InvalidateMeasure();
+		}
 	}
 
 	/// <summary>
@@ -517,21 +533,10 @@ internal partial class ElementWrapper : ContentControl
 							InvalidateMeasure();
 						}
 					}
-					void OnContentUnloaded(object? sender, RoutedEventArgs e)
-					{
-						if (sender is FrameworkElement element)
-						{
-							element.SizeChanged -= OnContentSizeChanged;
-							element.Unloaded -= OnContentUnloaded;
-						}
-						_contentSizeChangedHandler = null;
-						_observedContent = null;
-					}
 					// Store delegate and content so RecycleElement can unsubscribe directly.
 					_contentSizeChangedHandler = OnContentSizeChanged;
 					_observedContent = content;
 					content.SizeChanged += OnContentSizeChanged;
-					content.Unloaded += OnContentUnloaded;
 				}
 				handler.SetCachedFirstItemSize(measuredSize);
 			}
