@@ -745,11 +745,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnPgrPointerWheelChanged(object sender, PointerRoutedEventArgs e)
 		{
-			if (Element is not View view)
-			{
-				return;
-			}
-
 			if (!ElementGestureRecognizers.HasAnyGesturesFor<PointerGestureRecognizer>(static recognizer => recognizer.HasPointerWheelChangedSubscribers))
 			{
 				return;
@@ -766,12 +761,9 @@ namespace Microsoft.Maui.Controls.Platform
 			double deltaY = properties.IsHorizontalMouseWheel ? 0 : delta;
 
 			bool handled = false;
-			var pointerGestures = ElementGestureRecognizers.GetGesturesFor<PointerGestureRecognizer>();
-			foreach (var recognizer in pointerGestures)
-			{
-				handled |= recognizer.SendPointerWheelChanged(view, (relativeTo) => GetPosition(relativeTo, e),
-					_control is null ? null : new PlatformPointerEventArgs(_control, e), deltaX, deltaY);
-			}
+			HandlePgrPointerEvent(e, (view, recognizer)
+				=> handled |= recognizer.SendPointerWheelChanged(view, (relativeTo)
+					=> GetPosition(relativeTo, e), _control is null ? null : new PlatformPointerEventArgs(_control, e), deltaX, deltaY));
 
 			if (handled)
 			{
