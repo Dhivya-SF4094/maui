@@ -1,4 +1,4 @@
-namespace Maui.Controls.Sample;
+﻿namespace Maui.Controls.Sample;
 
 public partial class MainPage : ContentPage
 {
