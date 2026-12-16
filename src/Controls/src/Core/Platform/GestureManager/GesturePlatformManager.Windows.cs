@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Platform
 		VisualElement? _element;
 		TappedEventHandler? _tappedEventHandler;
 		DoubleTappedEventHandler? _doubleTappedEventHandler;
+		PointerEventHandler? _pgrPointerWheelChangedHandler;
 		LongPressGestureHandler? _longPressGestureHandler;
 
 		SubscriptionFlags _subscriptionFlags = SubscriptionFlags.None;
@@ -397,7 +398,12 @@ namespace Microsoft.Maui.Controls.Platform
 					_container.PointerMoved -= OnPgrPointerMoved;
 					_container.PointerPressed -= OnPgrPointerPressed;
 					_container.PointerReleased -= OnPgrPointerReleased;
-					_container.PointerWheelChanged -= OnPgrPointerWheelChanged;
+
+					if (_pgrPointerWheelChangedHandler is not null)
+					{
+						_container.RemoveHandler(UIElement.PointerWheelChangedEvent, _pgrPointerWheelChangedHandler);
+						_pgrPointerWheelChangedHandler = null;
+					}
 				}
 
 				if ((_subscriptionFlags & SubscriptionFlags.ContainerManipulationAndPointerEventsSubscribed) != 0)
@@ -740,6 +746,11 @@ namespace Microsoft.Maui.Controls.Platform
 		void OnPgrPointerWheelChanged(object sender, PointerRoutedEventArgs e)
 		{
 			if (Element is not View view)
+			{
+				return;
+			}
+
+			if (!ElementGestureRecognizers.HasAnyGesturesFor<PointerGestureRecognizer>(static recognizer => recognizer.HasPointerWheelChangedSubscribers))
 			{
 				return;
 			}
@@ -1278,7 +1289,11 @@ namespace Microsoft.Maui.Controls.Platform
 			container.PointerMoved += OnPgrPointerMoved;
 			container.PointerPressed += OnPgrPointerPressed;
 			container.PointerReleased += OnPgrPointerReleased;
-			container.PointerWheelChanged += OnPgrPointerWheelChanged;
+
+			// Scrollable controls (ScrollViewer, ListView, ItemsView) mark wheel input as handled before it
+			// reaches instance handlers, so listen for handled events too.
+			_pgrPointerWheelChangedHandler ??= OnPgrPointerWheelChanged;
+			container.AddHandler(UIElement.PointerWheelChangedEvent, _pgrPointerWheelChangedHandler, true);
 		}
 
 		void HandleTapped(object sender, TappedRoutedEventArgs tappedRoutedEventArgs)

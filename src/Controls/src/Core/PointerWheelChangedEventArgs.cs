@@ -13,8 +13,8 @@ namespace Microsoft.Maui.Controls
 	/// </para>
 	/// <para>
 	/// The magnitude of the deltas is platform-specific. On Windows the values are reported in wheel delta units
-	/// (typically 120 per wheel notch). On Mac Catalyst the values are reported in points and are continuous when
-	/// using a trackpad or Magic Mouse; the direction honors the user's system scrolling preference.
+	/// (typically 120 per wheel notch). On Mac Catalyst and iPadOS the values are reported in points and are continuous
+	/// when using a trackpad or Magic Mouse; the direction honors the user's system scrolling preference.
 	/// </para>
 	/// </remarks>
 	public class PointerWheelChangedEventArgs : PointerEventArgs
@@ -51,8 +51,10 @@ namespace Microsoft.Maui.Controls
 		/// Gets or sets a value indicating whether the wheel event has been handled.
 		/// </summary>
 		/// <remarks>
-		/// On Windows, setting this to <see langword="true"/> prevents the event from bubbling to parent elements,
-		/// such as an enclosing <see cref="ScrollView"/>. This property has no effect on other platforms.
+		/// On Windows, setting this to <see langword="true"/> marks the native wheel event as handled for
+		/// subsequent routed handlers. It cannot undo scrolling already performed by a child scroll control.
+		/// Parent <see cref="PointerGestureRecognizer"/> instances can still receive handled wheel events.
+		/// This property has no effect on other platforms.
 		/// </remarks>
 		public bool Handled { get; set; }
 	}
