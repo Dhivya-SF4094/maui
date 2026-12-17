@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
+using CoreGraphics;
 using Microsoft.Maui.HotReload;
 using ObjCRuntime;
 using UIKit;
@@ -93,8 +94,11 @@ namespace Microsoft.Maui.Platform
 			base.ViewDidLayoutSubviews();
 			if (currentPlatformView == null)
 				return;
-			currentPlatformView.Frame = View!.Bounds;
+			currentPlatformView.Frame = GetPlatformViewFrame(View!.Bounds);
 		}
+
+		// Lets subclasses adjust the hosted view's frame so it's assigned once per layout pass.
+		internal virtual CGRect GetPlatformViewFrame(CGRect bounds) => bounds;
 
 		public void Reload() => SetView(CurrentView, true);
 	}

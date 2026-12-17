@@ -33,6 +33,7 @@ namespace Microsoft.Maui
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
 		const bool IsiOSIdleWrapperViewRetentionEnabledByDefault = false;
+		const bool IsiOSEmbeddedPageBelowNavigationBarEnabledByDefault = false;
 
 #pragma warning disable IL4000 // Return value does not match FeatureGuardAttribute 'System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute'. 
 #if NET9_0_OR_GREATER
@@ -202,6 +203,23 @@ namespace Microsoft.Maui
 				: IsiOSIdleWrapperViewRetentionEnabledByDefault;
 			// For testing purposes only.
 			set => AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSIdleWrapperViewRetentionEnabled)}", value);
+		}
+
+		/// <summary>
+		/// On iOS, when a MAUI page is embedded in a native <c>UINavigationController</c>, lays the page out
+		/// below the visible navigation bar instead of under it. Disabled by default so hosts that draw content
+		/// behind a transparent bar keep their existing layout.
+		/// </summary>
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSEmbeddedPageBelowNavigationBarEnabled)}")]
+#endif
+		internal static bool IsiOSEmbeddedPageBelowNavigationBarEnabled
+		{
+			get => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSEmbeddedPageBelowNavigationBarEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsiOSEmbeddedPageBelowNavigationBarEnabledByDefault;
+			// For testing purposes only.
+			set => AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSEmbeddedPageBelowNavigationBarEnabled)}", value);
 		}
 
 #pragma warning restore IL4000
