@@ -42,6 +42,73 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true, true, true)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		public async Task EmbeddedPageLayoutRelativeToHostNavigationBar(bool switchEnabled, bool isEmbedded, bool expectBelowBar)
+		{
+			var original = Microsoft.Maui.RuntimeFeature.IsiOSEmbeddedPageBelowNavigationBarEnabled;
+			Microsoft.Maui.RuntimeFeature.IsiOSEmbeddedPageBelowNavigationBarEnabled = switchEnabled;
+			try
+			{
+				var hostView = await AssertionExtensions.FindContentView();
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var mauiContext = new Microsoft.Maui.MauiContext(MauiContext.Services);
+					if (isEmbedded)
+					{
+						mauiContext.AddSpecific(new Microsoft.Maui.Embedding.EmbeddedWindowProvider());
+					}
+
+					// Mirrors a native app pushing a MAUI page onto its own UINavigationController (#31389).
+					var hostController = hostView.Window!.RootViewController!;
+					using var pageController = new Microsoft.Maui.Platform.PageViewController(
+						new DeviceTests.Stubs.ContentViewStub(), mauiContext);
+					using var navigationController = new UINavigationController(pageController);
+
+					hostController.AddChildViewController(navigationController);
+					hostView.AddSubview(navigationController.View!);
+					navigationController.View!.Frame = hostView.Bounds;
+					navigationController.DidMoveToParentViewController(hostController);
+
+					try
+					{
+						navigationController.View.LayoutIfNeeded();
+						pageController.View!.LayoutIfNeeded();
+
+						var bounds = pageController.View.Bounds;
+						var contentFrame = pageController.CurrentPlatformView!.Frame;
+						var navigationBar = navigationController.NavigationBar;
+						var barBottom = navigationBar.ConvertRectToView(navigationBar.Bounds, pageController.View).Bottom;
+
+						Assert.True(barBottom > bounds.Top, "The host navigation bar should overlap the page.");
+
+						if (expectBelowBar)
+						{
+							Assert.Equal((double)barBottom, (double)contentFrame.Top, 1);
+							Assert.Equal((double)bounds.Bottom, (double)contentFrame.Bottom, 1);
+						}
+						else
+						{
+							Assert.Equal(bounds, contentFrame);
+						}
+					}
+					finally
+					{
+						navigationController.WillMoveToParentViewController(null);
+						navigationController.View.RemoveFromSuperview();
+						navigationController.RemoveFromParentViewController();
+					}
+				});
+			}
+			finally
+			{
+				Microsoft.Maui.RuntimeFeature.IsiOSEmbeddedPageBelowNavigationBarEnabled = original;
+			}
+		}
+
 		sealed class TabBarManagerDelegateStub : Microsoft.Maui.Platform.ITabBarManagerDelegate
 		{
 			readonly UIViewController _controller;

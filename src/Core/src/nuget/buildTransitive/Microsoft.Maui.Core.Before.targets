@@ -15,6 +15,10 @@
                                     Condition="'$(MauiiOSRetainIdleWrapperViews)' != ''"
                                     Value="$(MauiiOSRetainIdleWrapperViews)"
                                     Trim="true" />
+    <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsiOSEmbeddedPageBelowNavigationBarEnabled"
+                                    Condition="'$(MauiiOSEmbeddedPageBelowNavigationBar)' != ''"
+                                    Value="$(MauiiOSEmbeddedPageBelowNavigationBar)"
+                                    Trim="true" />
   </ItemGroup>
 
   <Target Name="_MauiValidateAspireConfiguration" BeforeTargets="PrepareForBuild">

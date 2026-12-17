@@ -26,6 +26,7 @@ The following switches opt in to behavior changes. They are off by default.
 | MSBuild Property Name | AppContext Setting | Description |
 |-|-|-|
 | MauiiOSRetainIdleWrapperViews | Microsoft.Maui.RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled | iOS and Mac Catalyst only. When enabled, the stock `WrapperView` is kept after the last `Clip` or `Shadow` is cleared, which avoids reparenting the platform view when these properties toggle frequently (for example in scrolling lists). See [MauiiOSRetainIdleWrapperViews](#mauiiosretainidlewrapperviews). |
+| MauiiOSEmbeddedPageBelowNavigationBar | Microsoft.Maui.RuntimeFeature.IsiOSEmbeddedPageBelowNavigationBarEnabled | iOS only. When enabled, a MAUI page embedded in a native `UINavigationController` is laid out below the visible navigation bar instead of under it. Leave it off if the host intentionally draws content behind a transparent bar. |
 
 ## Runtime settings
 

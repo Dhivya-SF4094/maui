@@ -1,4 +1,5 @@
 ﻿using System;
+using CoreGraphics;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
@@ -22,26 +23,22 @@ namespace Microsoft.Maui.Platform
 		}
 
 #if !MACCATALYST
-		public override void ViewDidLayoutSubviews()
+		// In native embedding, a host UINavigationController lays this view out under its bar and reports
+		// the overlap only as a safe area inset (#31389). Hosts may rely on that to draw content behind a
+		// transparent bar, so keeping the page below the bar, as MAUI's own navigation does, is opt-in.
+		internal override CGRect GetPlatformViewFrame(CGRect bounds)
 		{
-			base.ViewDidLayoutSubviews();
-
-			// In native embedding, a host UINavigationController lays this view out under its bar and reports
-			// the overlap only as a safe area inset. Keep the page below the bar, as MAUI's own navigation does (#31389).
-			if (CurrentPlatformView is not UIView platformView || View?.Window is null ||
+			if (!RuntimeFeature.IsiOSEmbeddedPageBelowNavigationBarEnabled || View?.Window is null ||
 				ParentViewController is not UINavigationController { NavigationBarHidden: false } navigationController ||
 				Context?.Services.GetService(typeof(Embedding.EmbeddedWindowProvider)) is null)
 			{
-				return;
+				return bounds;
 			}
 
-			var bounds = View.Bounds;
 			var navigationBar = navigationController.NavigationBar;
 			var overlap = navigationBar.ConvertRectToView(navigationBar.Bounds, View).Bottom - bounds.Top;
-			if (overlap > 0.5)
-			{
-				platformView.Frame = new UIEdgeInsets(overlap, 0, 0, 0).InsetRect(bounds);
-			}
+
+			return overlap > 0.5 ? new UIEdgeInsets(overlap, 0, 0, 0).InsetRect(bounds) : bounds;
 		}
 
 		public override void ViewSafeAreaInsetsDidChange()
@@ -49,7 +46,10 @@ namespace Microsoft.Maui.Platform
 			base.ViewSafeAreaInsetsDidChange();
 
 			// The bar height can change (large title, rotation) without a new layout pass; recheck the overlap.
-			View?.SetNeedsLayout();
+			if (RuntimeFeature.IsiOSEmbeddedPageBelowNavigationBarEnabled)
+			{
+				View?.SetNeedsLayout();
+			}
 		}
 #endif
 
