@@ -127,7 +127,7 @@ namespace Microsoft.Maui.Controls
 		/// Raised when the pointer wheel (mouse wheel, tilt wheel, or trackpad scroll) changes while the pointer is over the view.
 		/// </summary>
 		/// <remarks>
-		/// This event is raised on Windows, Mac Catalyst, and iPadOS 13.4+ (with a connected mouse or trackpad).
+		/// This event is raised on Windows, Mac Catalyst, and iPadOS 15+ (with a connected mouse or trackpad).
 		/// It is not raised on Android.
 		/// See <see cref="PointerWheelChangedEventArgs"/> for details about delta units and direction.
 		/// </remarks>
@@ -230,7 +230,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the command to invoke when the pointer wheel changes within the view. This is a bindable property.
 		/// </summary>
-		/// <remarks>This command is invoked on Windows, Mac Catalyst, and iPadOS 13.4+ (with a connected mouse or trackpad).</remarks>
+		/// <remarks>This command is invoked on Windows, Mac Catalyst, and iPadOS 15+ (with a connected mouse or trackpad).</remarks>
 		public ICommand PointerWheelChangedCommand
 		{
 			get { return (ICommand)GetValue(PointerWheelChangedCommandProperty); }

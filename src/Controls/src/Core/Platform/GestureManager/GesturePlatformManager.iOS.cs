@@ -638,7 +638,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			};
 
-			if (OperatingSystem.IsIOSVersionAtLeast(13, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(13, 4))
+			if (OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15))
 			{
 				result.Add(CreatePointerWheelRecognizer(weakRecognizer, weakEventTracker));
 			}
@@ -660,8 +660,8 @@ namespace Microsoft.Maui.Controls.Platform
 		// UIKit (Mac Catalyst, and iPadOS with a connected mouse or trackpad) delivers wheel / trackpad scroll
 		// input as a pan with zero touches. The recognizer only begins when the PointerGestureRecognizer has
 		// wheel subscribers, and it recognizes simultaneously so that enclosing scroll views keep scrolling.
-		[SupportedOSPlatform("ios13.4")]
-		[SupportedOSPlatform("maccatalyst13.4")]
+		[SupportedOSPlatform("ios15.0")]
+		[SupportedOSPlatform("maccatalyst15.0")]
 		static UIPanGestureRecognizer CreatePointerWheelRecognizer(WeakReference weakRecognizer, WeakReference weakEventTracker)
 		{
 			CGPoint lastTranslation = CGPoint.Empty;
