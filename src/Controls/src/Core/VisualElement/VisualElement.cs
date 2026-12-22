@@ -148,11 +148,15 @@ namespace Microsoft.Maui.Controls
 
 					if (s is GeometryGroup g)
 						g.InvalidateGeometryRequested -= OnClipChanged;
+					else if (s is PathGeometry oldPath)
+						oldPath.InvalidatePathGeometryRequested -= OnClipChanged;
 				}
 
 				source.PropertyChanged += OnClipChanged;
 				if (source is GeometryGroup geometryGroup)
 					geometryGroup.InvalidateGeometryRequested += OnClipChanged;
+				else if (source is PathGeometry path)
+					path.InvalidatePathGeometryRequested += OnClipChanged;
 
 				base.Subscribe(source, handler);
 			}
@@ -165,6 +169,8 @@ namespace Microsoft.Maui.Controls
 
 					if (s is GeometryGroup g)
 						g.InvalidateGeometryRequested -= OnClipChanged;
+					else if (s is PathGeometry path)
+						path.InvalidatePathGeometryRequested -= OnClipChanged;
 				}
 				base.Unsubscribe();
 			}
@@ -1028,7 +1034,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Specifies the clipping region for an element. This is a bindable property.
 		/// </summary>
-		/// <remarks>When an element is rendered, only the portion of the element that falls inside the clipping <see cref="Geometry"/> is displayed, while any content that extends outside the clipping region is clipped (that is, not displayed).</remarks>
+		/// <remarks>
+		/// When an element is rendered, only the portion of the element that falls inside the clipping <see cref="Geometry"/> is displayed, while any content that extends outside the clipping region is clipped (that is, not displayed).
+		/// If the clip is a <see cref="PathGeometry"/>, editing its figures or segments updates the clipping region without reassigning the clip.
+		/// </remarks>
 		[TypeConverter(typeof(PathGeometryConverter))]
 		public Geometry Clip
 		{
