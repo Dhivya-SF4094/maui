@@ -88,6 +88,7 @@ namespace Microsoft.Maui.Graphics
 
 				canvas.StrokeSize = (float)ShapeView.StrokeThickness;
 				var stroke = ShapeView.Stroke;
+				// TODO: Add Paint support for Stroke in Microsoft.Maui.Graphics for Windows
 				canvas.StrokeColor = stroke.ToColor();
 				canvas.StrokeLineCap = ShapeView.StrokeLineCap;
 				canvas.StrokeLineJoin = ShapeView.StrokeLineJoin;

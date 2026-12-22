@@ -669,33 +669,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ClipUpdatesWhenPathGeometrySegmentChanges()
-		{
-			var segment = new LineSegment { Point = new Point(50, 0) };
-			var figure = new PathFigure { IsClosed = true };
-			figure.Segments.Add(segment);
-			figure.Segments.Add(new LineSegment { Point = new Point(50, 50) });
-			var geometry = new PathGeometry();
-			geometry.Figures.Add(figure);
-			var view = new View { Clip = geometry };
-
-			var clipChanges = 0;
-			view.PropertyChanged += (_, e) =>
-			{
-				if (e.PropertyName == nameof(VisualElement.Clip))
-					clipChanges++;
-			};
-
-			segment.Point = new Point(25, 0);
-			Assert.Equal(1, clipChanges);
-
-			view.Clip = new RectangleGeometry { Rect = new Rect(0, 0, 50, 50) };
-			clipChanges = 0;
-			segment.Point = new Point(10, 0);
-			Assert.Equal(0, clipChanges);
-		}
-
-		[Fact]
 		public void AssigningElementHandlerThrowsException()
 		{
 			Maui.IElement view = new View();

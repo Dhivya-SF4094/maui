@@ -52,7 +52,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		private global::Windows.Foundation.Size _size;
 
 		private bool _bitmapPatternFills;
-		private bool _strokeWithFillBrush;
 
 #if MAUI_GRAPHICS_WIN2D
 		public W2DCanvas()
@@ -143,7 +142,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void FillPath(PathF path, WindingMode windingMode)
 		{
-			_strokeWithFillBrush = false;
 			var geometry = GetPath(path, windingMode == WindingMode.NonZero ? CanvasFilledRegionDetermination.Winding : CanvasFilledRegionDetermination.Alternate);
 			Draw(s => s.FillGeometry(geometry, CurrentState.PlatformFillBrush));
 		}
@@ -166,8 +164,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void FillArc(float x, float y, float width, float height, float startAngle, float endAngle, bool clockwise)
 		{
-			_strokeWithFillBrush = false;
-
 			while (startAngle < 0)
 			{
 				startAngle += 360;
@@ -214,19 +210,16 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void FillRectangle(float x, float y, float width, float height)
 		{
-			_strokeWithFillBrush = false;
 			Draw(s => s.FillRectangle(x, y, width, height, CurrentState.PlatformFillBrush));
 		}
 
 		public override void FillRoundedRectangle(float x, float y, float width, float height, float cornerRadius)
 		{
-			_strokeWithFillBrush = false;
 			Draw(s => s.FillRoundedRectangle(x, y, width, height, cornerRadius, cornerRadius, CurrentState.PlatformFillBrush));
 		}
 
 		public override void FillEllipse(float x, float y, float width, float height)
 		{
-			_strokeWithFillBrush = false;
 			float radiusX;
 			float radiusY;
 
@@ -383,8 +376,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void SetFillPaint(Paint paint, RectF rectangle)
 		{
-			_strokeWithFillBrush = false;
-
 			if (paint == null)
 			{
 				CurrentState.FillColor = Colors.White;
@@ -500,9 +491,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 				CurrentState.SetRadialGradient(paint, _radialGradientCenter, _radialGradientRadius);
 			}
-
-			// Allow one path stroke with the gradient brush until a fill is drawn, matching Android and iOS.
-			_strokeWithFillBrush = paint is GradientPaint;
 		}
 
 		private CanvasCommandList CreatePatternCommandList(IPattern pattern)
@@ -686,15 +674,12 @@ namespace Microsoft.Maui.Graphics.Platform
 				return;
 
 			var geometry = GetPath(path);
-			var strokeWithFillBrush = _strokeWithFillBrush;
-			_strokeWithFillBrush = false;
 
 			Draw(s =>
 			{
 				// ReSharper disable AccessToDisposedClosure
 				float strokeWidth = CurrentState.StrokeSize;
-				var brush = strokeWithFillBrush ? CurrentState.PlatformFillBrush : CurrentState.PlatformStrokeBrush;
-				s.DrawGeometry(geometry, brush, strokeWidth, CurrentState.PlatformStrokeStyle);
+				s.DrawGeometry(geometry, CurrentState.PlatformStrokeBrush, strokeWidth, CurrentState.PlatformStrokeStyle);
 			});
 		}
 
