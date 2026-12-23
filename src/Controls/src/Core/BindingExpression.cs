@@ -178,7 +178,8 @@ namespace Microsoft.Maui.Controls
 				if (ReferenceEquals(value, MultiBinding.DoNothing))
 					return;
 
-				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
+				if (!BindingExpressionHelper.TryConvertToTarget(ref value, property,
+					mode == BindingMode.TwoWay && Binding is Binding { Converter: null, StringFormat: null }))
 				{
 					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;

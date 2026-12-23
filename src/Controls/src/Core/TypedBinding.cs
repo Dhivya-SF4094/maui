@@ -403,7 +403,8 @@ namespace Microsoft.Maui.Controls.Internals
 					return;
 
 				// Skip TryConvert when types match and no converter
-				if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
+				if (!_skipConvert && !BindingExpressionHelper.TryConvertToTarget(ref value, property,
+					mode == BindingMode.TwoWay && Converter == null && StringFormat == null))
 				{
 					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;

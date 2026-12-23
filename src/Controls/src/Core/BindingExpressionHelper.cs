@@ -9,6 +9,25 @@ namespace Microsoft.Maui.Controls
 	{
 		static readonly Type[] DecimalTypes = { typeof(float), typeof(decimal), typeof(double) };
 
+		internal static bool TryConvertToTarget(ref object value, BindableProperty targetProperty, bool isImplicitTwoWay)
+		{
+			// Match the culture used to parse the text back into the source.
+			if (isImplicitTwoWay && targetProperty.ReturnType == typeof(string) &&
+				value is (decimal or DateTime) && value is IFormattable formattable)
+			{
+				try
+				{
+					value = formattable.ToString(null, CultureInfo.CurrentCulture);
+				}
+				catch (ArgumentOutOfRangeException) when (value is DateTime)
+				{
+					return false;
+				}
+			}
+
+			return TryConvert(ref value, targetProperty, targetProperty.ReturnType, true);
+		}
+
 		internal static bool TryConvert(ref object value, BindableProperty targetProperty, Type convertTo, bool toTarget)
 		{
 			if (value == null)

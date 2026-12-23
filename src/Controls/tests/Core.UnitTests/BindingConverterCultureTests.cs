@@ -244,6 +244,151 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(nameof(Binding))]
 		[InlineData(nameof(TypedBindingBase))]
+		public void ImplicitTwoWayBindingUsesCurrentCultureForNullableDecimalAndDateTime(string bindingType)
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			var originalUICulture = CultureInfo.CurrentUICulture;
+
+			try
+			{
+				CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+				CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+
+				var price = 2.75m;
+				var due = new DateTime(2026, 3, 5);
+				var viewModel = new CultureSensitiveViewModel { Price = price, Due = due };
+				var priceEntry = new Entry { BindingContext = viewModel };
+				var dueEntry = new Entry { BindingContext = viewModel };
+
+				priceEntry.SetBinding(Entry.TextProperty, CreateCultureSensitiveBinding(bindingType, nameof(CultureSensitiveViewModel.Price)));
+				dueEntry.SetBinding(Entry.TextProperty, CreateCultureSensitiveBinding(bindingType, nameof(CultureSensitiveViewModel.Due)));
+
+				Assert.Equal(price.ToString(null, CultureInfo.CurrentCulture), priceEntry.Text);
+				Assert.Equal(due.ToString(null, CultureInfo.CurrentCulture), dueEntry.Text);
+				Assert.Equal(price, viewModel.Price);
+				Assert.Equal(due, viewModel.Due);
+
+				var updatedPrice = 3.5m;
+				var updatedDue = new DateTime(2026, 3, 6);
+				priceEntry.SetValueFromRenderer(Entry.TextProperty, updatedPrice.ToString(null, CultureInfo.CurrentCulture));
+				dueEntry.SetValueFromRenderer(Entry.TextProperty, updatedDue.ToString(null, CultureInfo.CurrentCulture));
+
+				Assert.Equal(updatedPrice, viewModel.Price);
+				Assert.Equal(updatedDue, viewModel.Due);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+				CultureInfo.CurrentUICulture = originalUICulture;
+			}
+		}
+
+		[Fact]
+		public void OneWayBindingStillUsesCurrentUICulture()
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			var originalUICulture = CultureInfo.CurrentUICulture;
+
+			try
+			{
+				CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+				CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+				var viewModel = new CultureSensitiveViewModel { Price = 2.75m };
+				var entry = new Entry { BindingContext = viewModel };
+
+				entry.SetBinding(Entry.TextProperty, new Binding(nameof(CultureSensitiveViewModel.Price), BindingMode.OneWay));
+
+				Assert.Equal("2.75", entry.Text);
+				Assert.Equal(2.75m, viewModel.Price);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+				CultureInfo.CurrentUICulture = originalUICulture;
+			}
+		}
+
+		[Fact]
+		public void SetBindingLambdaUsesCurrentCultureForImplicitTwoWayBinding()
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			var originalUICulture = CultureInfo.CurrentUICulture;
+
+			try
+			{
+				CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+				CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+				var viewModel = new CultureSensitiveViewModel { Price = 2.75m };
+				var entry = new Entry { BindingContext = viewModel };
+
+				entry.SetBinding(Entry.TextProperty, static (CultureSensitiveViewModel vm) => vm.Price);
+
+				Assert.Equal("2,75", entry.Text);
+				Assert.Equal(2.75m, viewModel.Price);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+				CultureInfo.CurrentUICulture = originalUICulture;
+			}
+		}
+
+		[Fact]
+		public void TwoWayBindingWithStringFormatKeepsCurrentCultureFormatting()
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			var originalUICulture = CultureInfo.CurrentUICulture;
+
+			try
+			{
+				CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+				CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+				var viewModel = new CultureSensitiveViewModel { Price = 2.75m };
+				var entry = new Entry { BindingContext = viewModel };
+
+				entry.SetBinding(Entry.TextProperty, new Binding(nameof(CultureSensitiveViewModel.Price), stringFormat: "{0}"));
+
+				Assert.Equal("2,75", entry.Text);
+				Assert.Equal(2.75m, viewModel.Price);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+				CultureInfo.CurrentUICulture = originalUICulture;
+			}
+		}
+
+		[Fact]
+		public void ImplicitTwoWayBindingDoesNotThrowWhenCurrentCalendarCannotFormatDateTime()
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			var originalUICulture = CultureInfo.CurrentUICulture;
+
+			try
+			{
+				var culture = new CultureInfo("ar-SA");
+				culture.DateTimeFormat.Calendar = new UmAlQuraCalendar();
+				CultureInfo.CurrentCulture = culture;
+				CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+				var due = new DateTime(2100, 3, 5);
+				var viewModel = new CultureSensitiveViewModel { Due = due };
+				var entry = new Entry { BindingContext = viewModel };
+
+				entry.SetBinding(Entry.TextProperty, new Binding(nameof(CultureSensitiveViewModel.Due)));
+
+				Assert.Null(entry.Text);
+				Assert.Equal(due, viewModel.Due);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+				CultureInfo.CurrentUICulture = originalUICulture;
+			}
+		}
+
+		[Theory]
+		[InlineData(nameof(Binding))]
+		[InlineData(nameof(TypedBindingBase))]
 		[InlineData(nameof(MultiBinding))]
 		public void StringFormatWithoutExplicitCultureDoesNotSupplyAFormatProvider(string bindingType)
 		{
@@ -288,6 +433,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				binding.ConverterCulture = culture;
 
 			return binding;
+		}
+
+		static BindingBase CreateCultureSensitiveBinding(string bindingType, string path)
+		{
+			if (bindingType == nameof(Binding))
+				return new Binding(path);
+
+			return path switch
+			{
+				nameof(CultureSensitiveViewModel.Price) => new TypedBinding<CultureSensitiveViewModel, decimal?>(
+					vm => (vm.Price, true),
+					(vm, value) => vm.Price = value,
+					null),
+				nameof(CultureSensitiveViewModel.Due) => new TypedBinding<CultureSensitiveViewModel, DateTime?>(
+					vm => (vm.Due, true),
+					(vm, value) => vm.Due = value,
+					null),
+				_ => throw new ArgumentOutOfRangeException(nameof(path))
+			};
+		}
+
+		public class CultureSensitiveViewModel
+		{
+			public decimal? Price { get; set; }
+
+			public DateTime? Due { get; set; }
 		}
 
 		class CultureNameConverter : IValueConverter
