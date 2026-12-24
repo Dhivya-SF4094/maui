@@ -14,7 +14,11 @@ namespace Microsoft.Maui.Graphics
 	/// This class handles state management, coordinate transformation, and common drawing operations,
 	/// while delegating platform-specific rendering to derived classes.
 	/// </remarks>
-	public abstract class AbstractCanvas<TState> : ICanvas, IDisposable where TState : CanvasState
+	public abstract class AbstractCanvas<TState> : ICanvas, IDisposable
+#if NETSTANDARD
+		, IStrokePaintCanvas
+#endif
+		where TState : CanvasState
 	{
 		private readonly ICanvasStateService<TState> _stateService;
 		private readonly IStringSizeService _stringSizeService;
@@ -103,6 +107,25 @@ namespace Microsoft.Maui.Graphics
 
 		public abstract float MiterLimit { set; }
 		public abstract Color StrokeColor { set; }
+
+		internal virtual bool SupportsStrokePaint => false;
+
+#nullable enable annotations
+		/// <summary>Sets the paint that overrides <see cref="StrokeColor"/> until cleared.</summary>
+		public virtual Paint? Stroke
+		{
+			set
+			{
+				if (value is not null && !SupportsStrokePaint)
+					throw new NotSupportedException("This canvas does not support stroke paints.");
+
+				StrokePaintGeometry.Validate(value);
+				_currentState.OutlinePaint = value;
+				_currentState.HasExplicitOutlinePaint = true;
+			}
+		}
+#nullable restore annotations
+
 		public abstract LineCap StrokeLineCap { set; }
 		public abstract LineJoin StrokeLineJoin { set; }
 

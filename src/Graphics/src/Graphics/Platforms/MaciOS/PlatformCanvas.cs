@@ -324,52 +324,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				FillColor = solidPaint.Color;
 			}
-			else if (paint is LinearGradientPaint linearGradientPaint)
+			else if (paint is GradientPaint gradient && paint is (LinearGradientPaint or RadialGradientPaint))
 			{
-				var gradientColors = new nfloat[linearGradientPaint.GradientStops.Length * 4];
-				var offsets = new nfloat[linearGradientPaint.GradientStops.Length];
-
-				int g = 0;
-				for (int i = 0; i < linearGradientPaint.GradientStops.Length; i++)
-				{
-					Color vColor = linearGradientPaint.GradientStops[i].Color;
-					offsets[i] = linearGradientPaint.GradientStops[i].Offset;
-
-					if (vColor == null)
-						vColor = Colors.White;
-
-					gradientColors[g++] = vColor.Red;
-					gradientColors[g++] = vColor.Green;
-					gradientColors[g++] = vColor.Blue;
-					gradientColors[g++] = vColor.Alpha;
-				}
-
-				var colorspace = _getColorspace?.Invoke() ?? CGColorSpace.CreateDeviceRGB();
-				_gradient = new CGGradient(colorspace, gradientColors, offsets);
-				_paint = paint;
-			}
-			else if (paint is RadialGradientPaint radialGradientPaint)
-			{
-				var gradientColors = new nfloat[radialGradientPaint.GradientStops.Length * 4];
-				var offsets = new nfloat[radialGradientPaint.GradientStops.Length];
-
-				int g = 0;
-				for (int i = 0; i < radialGradientPaint.GradientStops.Length; i++)
-				{
-					Color vColor = radialGradientPaint.GradientStops[i].Color;
-					offsets[i] = radialGradientPaint.GradientStops[i].Offset;
-
-					if (vColor == null)
-						vColor = Colors.White;
-
-					gradientColors[g++] = vColor.Red;
-					gradientColors[g++] = vColor.Green;
-					gradientColors[g++] = vColor.Blue;
-					gradientColors[g++] = vColor.Alpha;
-				}
-
-				var colorspace = _getColorspace?.Invoke() ?? CGColorSpace.CreateDeviceRGB();
-				_gradient = new CGGradient(colorspace, gradientColors, offsets);
+				_gradient = CreateGradient(gradient.GradientStops);
 				_paint = paint;
 			}
 			else if (paint is PatternPaint patternPaint)
@@ -388,6 +345,58 @@ namespace Microsoft.Maui.Graphics.Platform
 			//System.Diagnostics.Debug.WriteLine("Gradient Set To: "+aPaint.PaintType);
 		}
 
+		CGGradient CreateGradient(PaintGradientStop[] stops)
+		{
+			var colors = new nfloat[stops.Length * 4];
+			var offsets = new nfloat[stops.Length];
+			for (int i = 0, j = 0; i < stops.Length; i++)
+			{
+				var color = stops[i].Color ?? Colors.White;
+				offsets[i] = stops[i].Offset;
+				colors[j++] = color.Red;
+				colors[j++] = color.Green;
+				colors[j++] = color.Blue;
+				colors[j++] = color.Alpha;
+			}
+
+			var colorspace = _getColorspace?.Invoke();
+			using var deviceColorspace = colorspace is null ? CGColorSpace.CreateDeviceRGB() : null;
+			return new CGGradient(colorspace ?? deviceColorspace, colors, offsets);
+		}
+
+		internal override bool SupportsStrokePaint => true;
+
+		void StrokeCurrentPath(RectF bounds)
+		{
+			if (CurrentState.OutlinePaint is not Paint paint)
+			{
+				_context.StrokePath();
+				return;
+			}
+
+			_context.SaveState();
+			try
+			{
+				if (paint is GradientPaint gradient)
+				{
+					using var nativeGradient = CreateGradient(gradient.GetSortedStops());
+					_context.ReplacePathWithStrokedPath();
+					_context.Clip();
+					DrawGradient(nativeGradient, gradient, StrokePaintGeometry.GradientBounds(bounds, CurrentState.StrokeSize));
+				}
+				else
+				{
+					var color = ((SolidPaint)paint).Color ?? Colors.Black;
+					_context.SetStrokeColor(color.Red, color.Green, color.Blue, color.Alpha);
+					_context.StrokePath();
+				}
+			}
+			finally
+			{
+				_context.RestoreState();
+			}
+		}
+
 		protected override void PlatformDrawLine(float x1, float y1, float x2, float y2)
 		{
 			if (!_antialias)
@@ -395,7 +404,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_context.MoveTo(x1, y1);
 			_context.AddLineToPoint(x2, y2);
-			_context.StrokePath();
+			StrokeCurrentPath(StrokePaintGeometry.LineBounds(x1, y1, x2, y2));
 
 			if (!_antialias)
 				_context.SetShouldAntialias(true);
@@ -429,7 +438,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					_context.ClosePath();
 				}
 
-				_context.StrokePath();
+				StrokeCurrentPath(new RectF(x, y, width, height));
 			}
 			else
 			{
@@ -446,7 +455,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 
 				_context.AddPath(path);
-				_context.StrokePath();
+				StrokeCurrentPath(new RectF(x, y, width, height));
 				path.Dispose();
 			}
 
@@ -575,46 +584,55 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			if (!_antialias)
 				_context.SetShouldAntialias(false);
-			_context.StrokeRect(_rect);
+			if (CurrentState.OutlinePaint is null)
+				_context.StrokeRect(_rect);
+			else
+			{
+				_context.AddRect(_rect);
+				StrokeCurrentPath(new RectF(x, y, width, height));
+			}
 			if (!_antialias)
 				_context.SetShouldAntialias(true);
 		}
 
 		private void DrawGradient()
 		{
-			if (_paint is LinearGradientPaint linearGradientPaint)
-			{
-				float x1 = _gradientRectangle.Left + (float)linearGradientPaint.StartPoint.X * _gradientRectangle.Width;
-				float y1 = _gradientRectangle.Top + (float)linearGradientPaint.StartPoint.Y * _gradientRectangle.Height;
-
-				float x2 = _gradientRectangle.Left + (float)linearGradientPaint.EndPoint.X * _gradientRectangle.Width;
-				float y2 = _gradientRectangle.Top + (float)linearGradientPaint.EndPoint.Y * _gradientRectangle.Height;
-
-				_context.DrawLinearGradient(_gradient, new CGPoint(x1, y1), new CGPoint(x2, y2), CGGradientDrawingOptions.DrawsAfterEndLocation | CGGradientDrawingOptions.DrawsBeforeStartLocation);
-			}
-			else if (_paint is RadialGradientPaint radialGradientPaint)
-			{
-				float centerX = (float)radialGradientPaint.Center.X * _gradientRectangle.Width + _gradientRectangle.Left;
-				float centerY = (float)radialGradientPaint.Center.Y * _gradientRectangle.Height + _gradientRectangle.Top;
-				CGPoint center = new CGPoint(centerX, centerY);
-
-				float radius = (float)radialGradientPaint.Radius * Math.Max(_gradientRectangle.Height, _gradientRectangle.Width);
-
-				if (radius == 0)
-				{
-					CGPoint point1 = new CGPoint(_gradientRectangle.Left, _gradientRectangle.Top);
-					CGPoint point2 = new CGPoint(_gradientRectangle.Right, _gradientRectangle.Bottom);
-					radius = GetDistance(point1, point2);
-				}
-
-				_context.DrawRadialGradient(_gradient, center, 0, center, radius,
-					CGGradientDrawingOptions.DrawsBeforeStartLocation | CGGradientDrawingOptions.DrawsAfterEndLocation);
-			}
-
+			DrawGradient(_gradient, _paint, _gradientRectangle);
 			_gradient.Dispose();
 			_gradient = null;
 			_paint = null;
-			//System.Diagnostics.Debug.WriteLine("Gradient Painted and Cleared");
+		}
+
+		void DrawGradient(CGGradient gradient, Paint paint, RectF bounds)
+		{
+			if (paint is LinearGradientPaint linearGradientPaint)
+			{
+				float x1 = bounds.Left + (float)linearGradientPaint.StartPoint.X * bounds.Width;
+				float y1 = bounds.Top + (float)linearGradientPaint.StartPoint.Y * bounds.Height;
+
+				float x2 = bounds.Left + (float)linearGradientPaint.EndPoint.X * bounds.Width;
+				float y2 = bounds.Top + (float)linearGradientPaint.EndPoint.Y * bounds.Height;
+
+				_context.DrawLinearGradient(gradient, new CGPoint(x1, y1), new CGPoint(x2, y2), CGGradientDrawingOptions.DrawsAfterEndLocation | CGGradientDrawingOptions.DrawsBeforeStartLocation);
+			}
+			else if (paint is RadialGradientPaint radialGradientPaint)
+			{
+				float centerX = (float)radialGradientPaint.Center.X * bounds.Width + bounds.Left;
+				float centerY = (float)radialGradientPaint.Center.Y * bounds.Height + bounds.Top;
+				CGPoint center = new CGPoint(centerX, centerY);
+
+				float radius = (float)radialGradientPaint.Radius * Math.Max(bounds.Height, bounds.Width);
+
+				if (radius == 0)
+				{
+					CGPoint point1 = new CGPoint(bounds.Left, bounds.Top);
+					CGPoint point2 = new CGPoint(bounds.Right, bounds.Bottom);
+					radius = GetDistance(point1, point2);
+				}
+
+				_context.DrawRadialGradient(gradient, center, 0, center, radius,
+					CGGradientDrawingOptions.DrawsBeforeStartLocation | CGGradientDrawingOptions.DrawsAfterEndLocation);
+			}
 		}
 
 		private static float GetDistance(CGPoint point1, CGPoint point2)
@@ -781,7 +799,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		protected override void PlatformDrawRoundedRectangle(float x, float y, float width, float height, float cornerRadius)
 		{
 			_context.AddRoundedRectangle(x, y, width, height, cornerRadius);
-			_context.DrawPath(CGPathDrawingMode.Stroke);
+			StrokeCurrentPath(new RectF(x, y, width, height));
 		}
 
 		public override void FillRoundedRectangle(float x, float y, float width, float height, float cornerRadius)
@@ -830,7 +848,13 @@ namespace Microsoft.Maui.Graphics.Platform
 			_rect.Y = y;
 			_rect.Width = width;
 			_rect.Height = height;
-			_context.StrokeEllipseInRect(_rect);
+			if (CurrentState.OutlinePaint is null)
+				_context.StrokeEllipseInRect(_rect);
+			else
+			{
+				_context.AddEllipseInRect(_rect);
+				StrokeCurrentPath(new RectF(x, y, width, height));
+			}
 		}
 
 		public override void FillEllipse(float x, float y, float width, float height)
@@ -894,7 +918,12 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			var platformPath = GetPlatformPath(path);
 
-			if (_gradient != null)
+			if (CurrentState.OutlinePaint is not null)
+			{
+				_context.AddPath(platformPath);
+				StrokeCurrentPath(CurrentState.OutlinePaint is GradientPaint ? path.Bounds : default);
+			}
+			else if (!CurrentState.HasExplicitOutlinePaint && _gradient != null)
 			{
 				FillWithGradient(() =>
 				{

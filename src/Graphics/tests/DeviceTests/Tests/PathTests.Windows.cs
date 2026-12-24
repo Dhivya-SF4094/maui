@@ -3,12 +3,46 @@ using System;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Graphics.Platform;
+using Microsoft.Maui.Graphics.Win2D;
 using Xunit;
 
 namespace Microsoft.Maui.Graphics.DeviceTests;
 
 public class PathTests
 {
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void PathStrokeUsesGradientBrushInsteadOfStrokeColor(bool useWin2D)
+	{
+		using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 12, 12, 96);
+		using (var session = target.CreateDrawingSession())
+		{
+			ICanvas canvas = useWin2D ? new W2DCanvas { Session = session } : new PlatformCanvas { Session = session };
+			using var ownedCanvas = (IDisposable)canvas;
+			session.Clear(default);
+
+			canvas.Stroke = new LinearGradientPaint(new Point(0, 0), new Point(1, 0))
+			{
+				StartColor = Colors.Red,
+				EndColor = Colors.Blue
+			};
+			canvas.StrokeColor = Colors.Lime;
+			canvas.StrokeSize = 2;
+			var path = new PathF();
+			path.AppendRectangle(2, 2, 8, 8);
+			canvas.DrawPath(path);
+		}
+
+		var pixels = target.GetPixelColors();
+		var left = pixels[2 * 12 + 3];
+		var right = pixels[2 * 12 + 8];
+		Assert.True(left.R > left.B);
+		Assert.True(right.B > right.R);
+		Assert.Equal(0, (int)pixels[6 * 12 + 6].A);
+	}
+
 	[Fact]
 	public void GeometryGroupWithMoveOnlyFigureAndLineConverts()
 	{

@@ -23,6 +23,13 @@ namespace Microsoft.Maui.Graphics
 		/// </summary>
 		public float StrokeSize { get; set; } = 1;
 
+#nullable enable annotations
+		internal Paint? OutlinePaint { get; set; }
+#nullable restore annotations
+
+		// Android and Apple retain their legacy fill-as-path-stroke behavior until Stroke is used.
+		internal bool HasExplicitOutlinePaint { get; set; }
+
 		private Matrix3x2 _transform = Matrix3x2.Identity;
 		private float _scale = 1;
 		private float _scaleX = 1;
@@ -78,6 +85,8 @@ namespace Microsoft.Maui.Graphics
 			StrokeDashPattern = prototype.StrokeDashPattern;
 			StrokeDashOffset = prototype.StrokeDashOffset;
 			StrokeSize = prototype.StrokeSize;
+			OutlinePaint = prototype.OutlinePaint;
+			HasExplicitOutlinePaint = prototype.HasExplicitOutlinePaint;
 
 			this._transform = prototype._transform;
 			this._scale = prototype._scale;

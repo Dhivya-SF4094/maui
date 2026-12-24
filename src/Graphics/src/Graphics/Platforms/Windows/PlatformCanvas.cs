@@ -545,9 +545,53 @@ namespace Microsoft.Maui.Graphics.Platform
 			set { }
 		}
 
+		internal override bool SupportsStrokePaint => true;
+
+		void DrawStroke(Action<CanvasDrawingSession, ICanvasBrush> draw, RectF bounds)
+		{
+			using var brush = CreateStrokeBrush(bounds);
+			Draw(session => draw(session, brush ?? CurrentState.PlatformStrokeBrush));
+		}
+
+		ICanvasBrush CreateStrokeBrush(RectF bounds)
+		{
+			var paint = CurrentState.OutlinePaint;
+			if (paint is SolidPaint solid)
+				return new CanvasSolidColorBrush(_session, solid.Color.AsColor(Colors.Black, CurrentState.Alpha));
+
+			if (paint is not GradientPaint gradient)
+				return null;
+
+			bounds = StrokePaintGeometry.GradientBounds(bounds, CurrentState.StrokeSize);
+			var stops = CurrentState.CreateGradientStops(gradient.GetSortedStops());
+			Vector2 Map(Point point) => new((float)(point.X * bounds.Width) + bounds.X, (float)(point.Y * bounds.Height) + bounds.Y);
+
+			if (gradient is LinearGradientPaint linear)
+			{
+				return new CanvasLinearGradientBrush(_session, stops)
+				{
+					StartPoint = Map(linear.StartPoint),
+					EndPoint = Map(linear.EndPoint)
+				};
+			}
+
+			var radial = (RadialGradientPaint)gradient;
+			float radius = (float)radial.Radius * Math.Max(bounds.Height, bounds.Width);
+			if (radius == 0)
+				radius = GeometryUtil.GetDistance(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+
+			return new CanvasRadialGradientBrush(_session, stops)
+			{
+				Center = Map(radial.Center),
+				RadiusX = radius,
+				RadiusY = radius
+			};
+		}
+
 		protected override void PlatformDrawLine(float x1, float y1, float x2, float y2)
 		{
-			Draw(s => s.DrawLine(x1, y1, x2, y2, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			DrawStroke((s, brush) => s.DrawLine(x1, y1, x2, y2, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
+				StrokePaintGeometry.LineBounds(x1, y1, x2, y2));
 		}
 
 		protected override void PlatformDrawArc(float x, float y, float width, float height, float startAngle, float endAngle, bool clockwise, bool closed)
@@ -593,7 +637,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			builder.EndFigure(CanvasFigureLoop.Open);
 			var geometry = CanvasGeometry.CreatePath(builder);
 
-			Draw(ctx => ctx.DrawGeometry(geometry, CurrentState.PlatformStrokeBrush, strokeWidth, CurrentState.PlatformStrokeStyle));
+			DrawStroke((ctx, brush) => ctx.DrawGeometry(geometry, brush, strokeWidth, CurrentState.PlatformStrokeStyle),
+				new RectF(x, y, width, height));
 		}
 
 		protected override void PlatformDrawRectangle(float x, float y, float width, float height)
@@ -601,7 +646,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			float strokeWidth = CurrentState.StrokeSize;
 			SetRect(x, y, width, height);
 
-			Draw(s => s.DrawRectangle(_rect, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			DrawStroke((s, brush) => s.DrawRectangle(_rect, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
+				new RectF(x, y, width, height));
 		}
 
 		protected override void PlatformDrawRoundedRectangle(float x, float y, float width, float height, float cornerRadius)
@@ -619,7 +665,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				cornerRadius = (float)_rect.Height / 2;
 			}
 
-			Draw(s => s.DrawRoundedRectangle(_rect, cornerRadius, cornerRadius, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			DrawStroke((s, brush) => s.DrawRoundedRectangle(_rect, cornerRadius, cornerRadius, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
+				new RectF(x, y, width, height));
 		}
 
 		protected override void PlatformDrawEllipse(float x, float y, float width, float height)
@@ -652,7 +699,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				radiusY = 0;
 			}
 
-			Draw(s => s.DrawEllipse(px, py, radiusX, radiusY, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			DrawStroke((s, brush) => s.DrawEllipse(px, py, radiusX, radiusY, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
+				new RectF(x, y, width, height));
 		}
 
 		private CanvasGeometry GetPath(PathF path, CanvasFilledRegionDetermination fillMode = CanvasFilledRegionDetermination.Winding)
@@ -675,12 +723,8 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			var geometry = GetPath(path);
 
-			Draw(s =>
-			{
-				// ReSharper disable AccessToDisposedClosure
-				float strokeWidth = CurrentState.StrokeSize;
-				s.DrawGeometry(geometry, CurrentState.PlatformStrokeBrush, strokeWidth, CurrentState.PlatformStrokeStyle);
-			});
+			DrawStroke((s, brush) => s.DrawGeometry(geometry, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
+				CurrentState.OutlinePaint is GradientPaint ? path.Bounds : default);
 		}
 
 		protected override void PlatformRotate(float degrees, float radians, float x, float y)

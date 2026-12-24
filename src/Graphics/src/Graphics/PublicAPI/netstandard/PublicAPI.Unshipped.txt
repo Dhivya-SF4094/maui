@@ -1,1 +1,4 @@
 #nullable enable
+virtual Microsoft.Maui.Graphics.AbstractCanvas<TState>.Stroke.set -> void
+Microsoft.Maui.Graphics.PictureCanvas.Stroke.set -> void
+Microsoft.Maui.Graphics.ScalingCanvas.Stroke.set -> void

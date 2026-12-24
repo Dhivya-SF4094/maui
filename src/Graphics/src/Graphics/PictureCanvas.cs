@@ -10,6 +10,9 @@ namespace Microsoft.Maui.Graphics
 	/// A canvas implementation that records drawing commands into a picture for later playback.
 	/// </summary>
 	public class PictureCanvas : ICanvas, IDisposable
+#if NETSTANDARD
+		, IStrokePaintCanvas
+#endif
 	{
 		private readonly float _x;
 		private readonly float _y;
@@ -69,6 +72,18 @@ namespace Microsoft.Maui.Graphics
 		{
 			set { _commands.Add(canvas => canvas.StrokeColor = value); }
 		}
+
+#nullable enable annotations
+		/// <summary>Records the paint that overrides <see cref="StrokeColor"/> until cleared.</summary>
+		public Paint? Stroke
+		{
+			set
+			{
+				StrokePaintGeometry.Validate(value);
+				_commands.Add(canvas => StrokePaintGeometry.SetStroke(canvas, value));
+			}
+		}
+#nullable restore annotations
 
 		public LineCap StrokeLineCap
 		{

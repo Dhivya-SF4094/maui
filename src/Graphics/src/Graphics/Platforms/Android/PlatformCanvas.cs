@@ -5,6 +5,7 @@ using Android.Graphics;
 using Android.Text;
 using Microsoft.Maui.Graphics.Platform.Text;
 using Microsoft.Maui.Graphics.Text;
+using APaint = Android.Graphics.Paint;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
@@ -206,6 +207,57 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
+		internal override bool SupportsStrokePaint => true;
+
+		APaint CreateStrokePaint(RectF bounds)
+		{
+			var stroke = CurrentState.OutlinePaint;
+			if (stroke is null)
+				return null;
+
+			using var shader = stroke is GradientPaint gradient
+				? CreateGradientShader(gradient, StrokePaintGeometry.GradientBounds(bounds, CurrentState.ScaledStrokeSize))
+				: null;
+			var paint = new APaint(CurrentState.StrokePaintWithAlpha)
+			{
+				Color = stroke is SolidPaint solid
+					? (solid.Color ?? Colors.Black).AsColorMultiplyAlpha(CurrentState.Alpha)
+					: global::Android.Graphics.Color.White
+			};
+			paint.SetShader(shader);
+			return paint;
+		}
+
+		Shader CreateGradientShader(GradientPaint gradient, RectF bounds)
+		{
+			var sortedStops = gradient.GetSortedStops();
+			var colors = new int[sortedStops.Length];
+			var stops = new float[sortedStops.Length];
+			for (int i = 0; i < sortedStops.Length; i++)
+			{
+				colors[i] = sortedStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
+				stops[i] = sortedStops[i].Offset;
+			}
+
+			(float X, float Y) Map(Point point) =>
+				((float)(point.X * bounds.Width) + bounds.X, (float)(point.Y * bounds.Height) + bounds.Y);
+
+			if (gradient is LinearGradientPaint linear)
+			{
+				var start = Map(linear.StartPoint);
+				var end = Map(linear.EndPoint);
+				return new LinearGradient(start.X, start.Y, end.X, end.Y, colors, stops, Shader.TileMode.Clamp);
+			}
+
+			var radial = (RadialGradientPaint)gradient;
+			var center = Map(radial.Center);
+			float radius = (float)radial.Radius * Math.Max(bounds.Height, bounds.Width);
+			if (radius == 0)
+				radius = GeometryUtil.GetDistance(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+
+			return new RadialGradient(center.X, center.Y, radius, colors, stops, Shader.TileMode.Clamp);
+		}
+
 		protected override void PlatformSetStrokeDashPattern(float[] strokePattern, float strokeDashOffset, float strokeSize)
 		{
 			CurrentState.SetStrokeDashPattern(strokePattern, strokeDashOffset, strokeSize);
@@ -227,68 +279,18 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				FillColor = solidPaint.Color;
 			}
-			else if (paint is LinearGradientPaint linearGradientPaint)
+			else if (paint is GradientPaint gradient && paint is (LinearGradientPaint or RadialGradientPaint))
 			{
-				var colors = new int[linearGradientPaint.GradientStops.Length];
-				var stops = new float[colors.Length];
-
-				PaintGradientStop[] vStops = linearGradientPaint.GetSortedStops();
-
-				for (int i = 0; i < vStops.Length; i++)
-				{
-					colors[i] = vStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
-					stops[i] = vStops[i].Offset;
-				}
-
 				try
 				{
 					CurrentState.FillColor = Colors.White;
-
-					float x1 = (float)(linearGradientPaint.StartPoint.X * rectangle.Width) + rectangle.X;
-					float y1 = (float)(linearGradientPaint.StartPoint.Y * rectangle.Height) + rectangle.Y;
-
-					float x2 = (float)(linearGradientPaint.EndPoint.X * rectangle.Width) + rectangle.X;
-					float y2 = (float)(linearGradientPaint.EndPoint.Y * rectangle.Height) + rectangle.Y;
-
-					_shader = new LinearGradient(x1, y1, x2, y2, colors, stops, Shader.TileMode.Clamp);
+					_shader = CreateGradientShader(gradient, rectangle);
 					CurrentState.SetFillPaintShader(_shader);
 				}
 				catch (Exception exc)
 				{
 					System.Diagnostics.Debug.WriteLine(exc);
-					FillColor = linearGradientPaint.BlendStartAndEndColors();
-				}
-			}
-			else if (paint is RadialGradientPaint radialGradientPaint)
-			{
-				var colors = new int[radialGradientPaint.GradientStops.Length];
-				var stops = new float[colors.Length];
-
-				PaintGradientStop[] vStops = radialGradientPaint.GetSortedStops();
-
-				for (int i = 0; i < vStops.Length; i++)
-				{
-					colors[i] = vStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
-					stops[i] = vStops[i].Offset;
-				}
-
-				float centerX = (float)(radialGradientPaint.Center.X * rectangle.Width) + rectangle.X;
-				float centerY = (float)(radialGradientPaint.Center.Y * rectangle.Height) + rectangle.Y;
-				float radius = (float)radialGradientPaint.Radius * Math.Max(rectangle.Height, rectangle.Width);
-
-				if (radius == 0)
-					radius = GeometryUtil.GetDistance(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
-
-				try
-				{
-					CurrentState.FillColor = Colors.White;
-					_shader = new RadialGradient(centerX, centerY, radius, colors, stops, Shader.TileMode.Clamp);
-					CurrentState.SetFillPaintShader(_shader);
-				}
-				catch (Exception exc)
-				{
-					System.Diagnostics.Debug.WriteLine(exc);
-					FillColor = radialGradientPaint.BlendStartAndEndColors();
+					FillColor = gradient.BlendStartAndEndColors();
 				}
 			}
 			else if (paint is PatternPaint patternPaint)
@@ -364,13 +366,11 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		protected override void PlatformDrawLine(float x1, float y1, float x2, float y2)
 		{
-			//canvas.DrawLine (x1, y1, x2, y2, CurrentState.StrokePaintWithAlpha);
-
-			var platformPath = new Path();
+			using var platformPath = new Path();
 			platformPath.MoveTo(x1, y1);
 			platformPath.LineTo(x2, y2);
-			_canvas.DrawPath(platformPath, CurrentState.StrokePaintWithAlpha);
-			platformPath.Dispose();
+			using var paint = CreateStrokePaint(StrokePaintGeometry.LineBounds(x1, y1, x2, y2));
+			_canvas.DrawPath(platformPath, paint ?? CurrentState.StrokePaintWithAlpha);
 		}
 
 		protected override void PlatformDrawArc(
@@ -400,7 +400,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			float sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
 
-			var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
+			using var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
 
 			startAngle *= -1;
 			if (!clockwise)
@@ -408,20 +408,19 @@ namespace Microsoft.Maui.Graphics.Platform
 				sweep *= -1;
 			}
 
+			using var paint = CreateStrokePaint(new RectF(x, y, width, height));
+			var strokePaint = paint ?? CurrentState.StrokePaintWithAlpha;
 			if (closed)
 			{
-				var platformPath = new Path();
+				using var platformPath = new Path();
 				platformPath.AddArc(rect, startAngle, sweep);
 				platformPath.Close();
-				_canvas.DrawPath(platformPath, CurrentState.StrokePaintWithAlpha);
-				platformPath.Dispose();
+				_canvas.DrawPath(platformPath, strokePaint);
 			}
 			else
 			{
-				_canvas.DrawArc(rect, startAngle, sweep, false, CurrentState.StrokePaintWithAlpha);
+				_canvas.DrawArc(rect, startAngle, sweep, false, strokePaint);
 			}
-
-			rect.Dispose();
 		}
 
 		public override void FillArc(
@@ -470,7 +469,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			rectWidth = width;
 			rectHeight = height;
 
-			_canvas.DrawRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, CurrentState.StrokePaintWithAlpha);
+			using var paint = CreateStrokePaint(new RectF(x, y, width, height));
+			_canvas.DrawRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, paint ?? CurrentState.StrokePaintWithAlpha);
 		}
 
 		public override void FillRectangle(float x, float y, float width, float height)
@@ -500,9 +500,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectHeight = height;
 			var radius = aCornerRadius;
 
-			var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
-			_canvas.DrawRoundRect(rect, radius, radius, CurrentState.StrokePaintWithAlpha);
-			rect.Dispose();
+			using var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
+			using var paint = CreateStrokePaint(new RectF(x, y, width, height));
+			_canvas.DrawRoundRect(rect, radius, radius, paint ?? CurrentState.StrokePaintWithAlpha);
 		}
 
 		public override void FillRoundedRectangle(float x, float y, float width, float height, float aCornerRadius)
@@ -529,9 +529,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectWidth = width;
 			var rectHeight = height;
 
-			var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
-			_canvas.DrawOval(rect, CurrentState.StrokePaintWithAlpha);
-			rect.Dispose();
+			using var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
+			using var paint = CreateStrokePaint(new RectF(x, y, width, height));
+			_canvas.DrawOval(rect, paint ?? CurrentState.StrokePaintWithAlpha);
 		}
 
 		public override void FillEllipse(float x, float y, float width, float height)
@@ -561,7 +561,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			using var platformPath = aPath.AsAndroidPath();
 
-			if (_shader != null && _strokeWithFillShader)
+			if (!CurrentState.HasExplicitOutlinePaint && _shader != null && _strokeWithFillShader)
 			{
 				// Mirror iOS ReplacePathWithStrokedPath: convert stroke geometry into a fill path
 				using var strokedOutline = new Path();
@@ -572,7 +572,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 			else
 			{
-				_canvas.DrawPath(platformPath, CurrentState.StrokePaintWithAlpha);
+				using var paint = CreateStrokePaint(CurrentState.OutlinePaint is GradientPaint ? aPath.Bounds : default);
+				_canvas.DrawPath(platformPath, paint ?? CurrentState.StrokePaintWithAlpha);
 			}
 		}
 

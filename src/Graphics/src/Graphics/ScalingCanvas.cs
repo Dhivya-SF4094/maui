@@ -14,6 +14,9 @@ namespace Microsoft.Maui.Graphics
 	/// A canvas implementation that applies scaling to drawing operations before delegating to a wrapped canvas.
 	/// </summary>
 	public class ScalingCanvas : ICanvas, IBlurrableCanvas
+#if NETSTANDARD
+		, IStrokePaintCanvas
+#endif
 	{
 		private readonly ICanvas _canvas;
 		private readonly IBlurrableCanvas _blurrableCanvas;
@@ -69,6 +72,14 @@ namespace Microsoft.Maui.Graphics
 		{
 			set => _canvas.StrokeColor = value;
 		}
+
+#nullable enable annotations
+		/// <summary>Sets the wrapped canvas paint that overrides <see cref="StrokeColor"/> until cleared.</summary>
+		public Paint? Stroke
+		{
+			set => StrokePaintGeometry.SetStroke(_canvas, value);
+		}
+#nullable restore annotations
 
 		/// <inheritdoc/>
 		public LineCap StrokeLineCap

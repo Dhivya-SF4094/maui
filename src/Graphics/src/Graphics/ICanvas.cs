@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Microsoft.Maui.Graphics.Text;
 
@@ -27,6 +28,25 @@ namespace Microsoft.Maui.Graphics
 		/// Sets the <see cref="Color"/> used to paint an object's outline.
 		/// </summary>
 		public Color StrokeColor { set; }
+
+#if !NETSTANDARD
+#nullable enable annotations
+		/// <summary>
+		/// Sets the solid, linear gradient, or radial gradient paint for shape outlines.
+		/// Gradients are relative to the geometry being drawn. A non-null paint overrides
+		/// <see cref="StrokeColor"/> until the paint is cleared by setting this property to null.
+		/// </summary>
+		/// <exception cref="NotSupportedException">The canvas does not support the supplied stroke paint.</exception>
+		public Paint? Stroke
+		{
+			set
+			{
+				if (value is not null)
+					throw new NotSupportedException("This canvas does not support stroke paints.");
+			}
+		}
+#nullable restore annotations
+#endif
 
 		/// <summary>
 		/// Sets the shape at the start and end of a line.

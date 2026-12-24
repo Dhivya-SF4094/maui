@@ -338,15 +338,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					{
 						if (_sourceFillpaint is LinearGradientPaint linearGradientPaint)
 						{
-							var gradientStops = new CanvasGradientStop[linearGradientPaint.GradientStops.Length];
-							for (int i = 0; i < linearGradientPaint.GradientStops.Length; i++)
-							{
-								gradientStops[i] = new CanvasGradientStop()
-								{
-									Position = linearGradientPaint.GradientStops[i].Offset,
-									Color = linearGradientPaint.GradientStops[i].Color.AsColor(Colors.White, _alpha)
-								};
-							}
+							var gradientStops = CreateGradientStops(linearGradientPaint.GradientStops);
 
 							_fillBrush = new CanvasLinearGradientBrush(_owner.Session, gradientStops);
 							((CanvasLinearGradientBrush)_fillBrush).StartPoint = _linearGradientStartPoint;
@@ -356,15 +348,7 @@ namespace Microsoft.Maui.Graphics.Platform
 						{
 							//float radius = GeometryUtil.GetDistance(_gradientPoint1.X, _gradientPoint1.Y, _gradientPoint2.X, _gradientPoint2.Y);
 
-							var gradientStops = new CanvasGradientStop[radialGradientPaint.GradientStops.Length];
-							for (int i = 0; i < radialGradientPaint.GradientStops.Length; i++)
-							{
-								gradientStops[i] = new CanvasGradientStop
-								{
-									Position = radialGradientPaint.GradientStops[i].Offset,
-									Color = radialGradientPaint.GradientStops[i].Color.AsColor(Colors.White, _alpha)
-								};
-							}
+							var gradientStops = CreateGradientStops(radialGradientPaint.GradientStops);
 							_fillBrush = new CanvasRadialGradientBrush(_owner.Session, gradientStops);
 							((CanvasRadialGradientBrush)_fillBrush).Center = _radialGradientCenter;
 							((CanvasRadialGradientBrush)_fillBrush).RadiusX = _radialGradientRadius;
@@ -381,6 +365,21 @@ namespace Microsoft.Maui.Graphics.Platform
 
 				return _fillBrush;
 			}
+		}
+
+		internal CanvasGradientStop[] CreateGradientStops(PaintGradientStop[] stops)
+		{
+			var nativeStops = new CanvasGradientStop[stops.Length];
+			for (int i = 0; i < stops.Length; i++)
+			{
+				nativeStops[i] = new CanvasGradientStop
+				{
+					Position = stops[i].Offset,
+					Color = stops[i].Color.AsColor(Colors.White, _alpha)
+				};
+			}
+
+			return nativeStops;
 		}
 
 		public Color FontColor

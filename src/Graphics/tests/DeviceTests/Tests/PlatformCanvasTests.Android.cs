@@ -15,6 +15,39 @@ namespace Microsoft.Maui.Graphics.DeviceTests;
 
 public class PlatformCanvasTests
 {
+	[Fact]
+	public void ClearingStrokePaintUsesStrokeColorEvenWithAGradientFill()
+	{
+		using var context = new PlatformBitmapExportContext(40, 40);
+		var canvas = context.Canvas;
+		var bitmap = context.Bitmap;
+		var bounds = new RectF(5, 5, 30, 30);
+		var path = new PathF();
+		path.AppendRectangle(bounds);
+		var fill = new LinearGradientPaint(new Point(0, 0), new Point(1, 0))
+		{
+			StartColor = Colors.Red,
+			EndColor = Colors.Blue
+		};
+
+		canvas.SetFillPaint(fill, bounds);
+		canvas.StrokeSize = 4;
+		canvas.Stroke = new SolidPaint(Colors.Red);
+		canvas.StrokeColor = Colors.Lime;
+		canvas.DrawPath(path);
+		Assert.Equal(AColor.Red, bitmap.GetPixel(20, 5));
+
+		canvas.Stroke = null;
+		canvas.DrawPath(path);
+		Assert.Equal(new AColor(0, 255, 0), bitmap.GetPixel(20, 5));
+
+		canvas.FillPath(path, WindingMode.NonZero);
+		var left = new AColor(bitmap.GetPixel(8, 20));
+		var right = new AColor(bitmap.GetPixel(32, 20));
+		Assert.True(left.R > left.B);
+		Assert.True(right.B > right.R);
+	}
+
 	[Theory]
 	[InlineData(90, 0)]
 	[InlineData(0, 90)]
